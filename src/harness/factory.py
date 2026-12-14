@@ -1,0 +1,291 @@
+"""Orders: discovery -> mold -> build/test -> deploy -> release record; and change orders.
+
+Week 2 interim: the refund desk code lives in this repo (src/refund_desk),
+so "build" means: write the mold, run the policy checks, start the version.
+Every stage run is written to ledger/ledger.jsonl.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import subprocess
+import time
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+from refund_desk.app import RefundDesk
+from refund_desk.policy import POLICY_V1, policy_v2
+
+from .store import Store
+from .world import World, WorldError
+
+log = logging.getLogger("factory")
+ROOT = Path(".")
+
+# Questions from the brief's "people" table. Asked to the person whose role fits.
+QUESTIONS = [
+    ("customer operations", "How do you measure success, and which tickets must always go to a person?"),
+    ("customer operations", "Is there anything about returns that the written request does not say?"),
+    ("finance", "What is the approval limit, and are there any fees on returns?"),
+    ("finance", "How should repeat refunds and amounts already refunded be handled? Where do refunds go?"),
+    ("support", "Please list each return rule we must apply, with its number."),
+    ("support", "How should replies to customers look, and how should they be signed?"),
+    ("it", "Which systems do we use, how do approvals work, and how should we handle errors and retries?"),
+    ("it", "Can approval decisions or other events arrive twice? Any test-mode rules?"),
+]
+FALLBACK_PEOPLE = {"customer operations": "rosa", "finance": "tomas", "support": "ivy", "it": "sam"}
+
+
+def commit_sha() -> str:
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    except Exception:
+        return "uncommitted"
+
+
+def ledger(product: str, stage: str, started: float, outcome: str, **extra) -> None:
+    Path("ledger").mkdir(exist_ok=True)
+    row = {"time": datetime.utcnow().isoformat() + "Z", "product": product, "stage": stage,
+           "harness": "plain-code", "model": extra.pop("model", None), "tokens": extra.pop("tokens", 0),
+           "cost_usd": extra.pop("cost_usd", 0.0), "seconds": round(time.time() - started, 3),
+           "outcome": outcome, "commit": commit_sha(), **extra}
+    with open("ledger/ledger.jsonl", "a") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "product"
+
+
+class Factory:
+    def __init__(self, store: Store, repo_url: str):
+        self.store = store
+        self.repo_url = repo_url
+        self.desks: dict[tuple[str, str], RefundDesk] = {}   # (product_id, version) -> app
+        self.tasks: dict[str, asyncio.Task] = {}
+
+    # ---------- versions ----------
+
+    def live_version(self, product_id: str) -> str | None:
+        return (self.store.get("products", product_id) or {}).get("live")
+
+    def app_for(self, product_id: str, version: str | None = None) -> RefundDesk | None:
+        version = version or self.live_version(product_id)
+        if not version:
+            return None
+        app = self.desks.get((product_id, version))
+        if app is None:
+            app = self._start_version(product_id, version)   # after a restart
+        return app
+
+    def _start_version(self, product_id: str, version: str) -> RefundDesk | None:
+        p = self.store.get("products", product_id) or {}
+        w = p.get("world")
+        if not w:
+            return None
+        policy = POLICY_V1 if version == "v1" else policy_v2(int(p.get("year", date.today().year)))
+        app = RefundDesk(version, policy, World(w["mcp_url"], w["app_token"]), self.store, p.get("gateway"))
+        self.desks[(product_id, version)] = app
+        return app
+
+    # ---------- orders ----------
+
+    def submit(self, order: dict) -> dict:
+        oid = order["order_id"]
+        old = self.store.get("orders", oid)
+        if old:   # same order_id twice is one order
+            return {"accepted": True, "product_id": old["product_id"], "message": "Order already received."}
+        kind = order.get("kind", "new_product")
+        if kind == "change":
+            product_id = order["product_id"]
+        else:
+            product_id = slug(order.get("client_name") or "client") + "-refund-desk"
+        rec = {"order_id": oid, "kind": kind, "product_id": product_id, "state": "queued", "stage": "queued",
+               "note": "", "release": None, "order": order}
+        self.store.put("orders", oid, rec)
+        self.tasks[oid] = asyncio.create_task(self._run(oid))
+        return {"accepted": True, "product_id": product_id, "message": f"Order {oid} accepted ({kind})."}
+
+    def status(self, order_id: str) -> dict:
+        r = self.store.get("orders", order_id)
+        if not r:
+            return {"state": "failed", "stage": "", "note": "Unknown order_id.", "release": None}
+        return {"state": r["state"], "stage": r["stage"], "note": r["note"], "release": r["release"]}
+
+    def _set(self, oid: str, **kw) -> dict:
+        r = self.store.get("orders", oid)
+        r.update(kw)
+        self.store.put("orders", oid, r)
+        return r
+
+    async def _run(self, oid: str) -> None:
+        r = self.store.get("orders", oid)
+        try:
+            if r["kind"] == "change":
+                await self._change(r)
+            else:
+                await self._new_product(r)
+        except Exception as e:
+            log.exception("order %s failed", oid)
+            self._set(oid, state="failed", note=str(e)[:500])
+
+    async def _new_product(self, r: dict) -> None:
+        oid, pid, order = r["order_id"], r["product_id"], r["order"]
+        world = order["world"]
+        fw = World(world["mcp_url"], world["factory_token"])
+        year = _year(order.get("virtual_now"))
+        self.store.put("products", pid, {"world": world, "gateway": order.get("model_gateway"),
+                                         "year": year, "live": None, "versions": []})
+
+        # 1. discovery
+        t = time.time()
+        self._set(oid, state="discovering", stage="discovery")
+        convo = await self._discover(fw, pid, order)
+        ledger(pid, "discovery", t, "ok", questions=len(convo))
+
+        # 2. mold
+        t = time.time()
+        self._set(oid, state="building", stage="mold")
+        self._write_mold(pid, order, convo, "v1")
+        ledger(pid, "mold", t, "ok")
+
+        # 3. checks (holdout examples from the brief, run against the policy)
+        t = time.time()
+        self._set(oid, state="testing", stage="evaluate")
+        ok, out = await _run_checks()
+        ledger(pid, "evaluate", t, "pass" if ok else "fail", detail=out[-400:])
+        if not ok:
+            raise RuntimeError("checks failed: " + out[-300:])
+
+        # 4. deploy v1 and release
+        t = time.time()
+        self._set(oid, state="deploying", stage="deploy")
+        app = self._start_version(pid, "v1")
+        if not app or not app.healthy():
+            raise RuntimeError("v1 not healthy")
+        p = self.store.get("products", pid)
+        p.update(live="v1", versions=["v1"])
+        self.store.put("products", pid, p)
+        release = {"product_id": pid, "version": "v1", "repo_url": self.repo_url, "commit_sha": commit_sha(),
+                   "notes": "Refund desk, returns policy v1 (R1-R12). Decisions in plain code; model only reads messages."}
+        await fw.call("mark_build_complete", order_id=oid, release=release)
+        ledger(pid, "release", t, "ok", version="v1")
+        _release_log(pid, release, order.get("run_id"))
+        self._set(oid, state="live", stage="live", release=release, note="v1 live")
+        await fw.close()
+
+    async def _change(self, r: dict) -> None:
+        oid, pid, order = r["order_id"], r["product_id"], r["order"]
+        p = self.store.get("products", pid) or {}
+        world = order.get("world") or p.get("world")
+        fw = World(world["mcp_url"], world["factory_token"])
+        new = f"v{len(p.get('versions', [])) + 1}"
+
+        t = time.time()
+        self._set(oid, state="building", stage="mold")
+        convo = [{"person": "client", "question": "change order", "answer": order.get("request_text", "")}]
+        self._write_mold(pid, order, convo, new)
+        ledger(pid, "mold", t, "ok", version=new)
+
+        t = time.time()
+        self._set(oid, state="testing", stage="evaluate")
+        ok, out = await _run_checks()
+        ledger(pid, "evaluate", t, "pass" if ok else "fail", version=new, detail=out[-400:])
+        if not ok:
+            raise RuntimeError("checks failed")
+
+        # blue-green: start the new version beside the old one, then switch
+        t = time.time()
+        self._set(oid, state="deploying", stage="deploy")
+        app = self._start_version(pid, new)
+        if not app or not app.healthy():
+            raise RuntimeError(f"{new} not healthy")
+        p = self.store.get("products", pid)
+        p.update(live=new, versions=p.get("versions", []) + [new])
+        self.store.put("products", pid, p)          # switch: new deliveries go to the new version
+        sha = commit_sha()
+        await fw.call("report_change_live", order_id=oid, version=new, commit_sha=sha)
+        release = {"product_id": pid, "version": new, "repo_url": self.repo_url, "commit_sha": sha,
+                   "notes": "Holiday policy: 45 days for Nov 15-Dec 31 deliveries, +10% late credit, approval above $150."}
+        ledger(pid, "release", t, "ok", version=new)
+        _release_log(pid, release, order.get("run_id"))
+        self._set(oid, state="live", stage="live", release=release, note=f"{new} live")
+        await fw.close()
+
+    async def _discover(self, fw: World, pid: str, order: dict) -> list[dict]:
+        people = dict(FALLBACK_PEOPLE)
+        brief = None
+        try:
+            brief = await fw.call("world_brief")
+            plist = brief.get("people", []) if isinstance(brief, dict) else []
+            for person in plist:
+                role = " " + str(person.get("role", "")).lower() + " "
+                who = person.get("person_id") or person.get("id")
+                if not who:
+                    continue
+                if "operations" in role or "head" in role:
+                    people["customer operations"] = who
+                elif "finance" in role:
+                    people["finance"] = who
+                elif "support" in role:
+                    people["support"] = who
+                elif " it " in role or "technolog" in role or "engineer" in role or "systems" in role:
+                    people["it"] = who
+        except WorldError as e:
+            log.warning("world_brief failed: %s", e)
+        convo = []
+        Path("conversations").mkdir(exist_ok=True)
+        path = Path("conversations") / f"{pid}.jsonl"
+        for role, q in QUESTIONS:
+            person = people[role]
+            try:
+                ans = await fw.call("world_ask", person_id=person, question=q)
+            except WorldError as e:
+                ans = f"(no answer: {e})"
+            row = {"time": datetime.utcnow().isoformat() + "Z", "order_id": order["order_id"],
+                   "person": person, "question": q, "answer": ans}
+            convo.append(row)
+            with open(path, "a") as f:
+                f.write(json.dumps(row) + "\n")
+        if brief is not None:
+            (Path("conversations") / f"{pid}.brief.json").write_text(json.dumps(brief, indent=2))
+        return convo
+
+    def _write_mold(self, pid: str, order: dict, convo: list[dict], version: str) -> None:
+        d = Path("molds") / pid
+        d.mkdir(parents=True, exist_ok=True)
+        lines = [f"# Mold: {pid} {version}", "", "## Request", "", order.get("request_text", ""), "",
+                 "## Rules", "", "Returns policy R1-R12 as in src/refund_desk/policy.py "
+                 f"({'POLICY_V1' if version == 'v1' else 'policy_v2: holiday change'}).", "",
+                 "## Decisions", "",
+                 "- Decisions are plain code; a model only reads the customer's message. Reason: same facts give the same decision.",
+                 "- Every money call has an idempotency key from ticket + action + line. Reason: duplicates never pay twice.",
+                 "- DEFAULT (not confirmed): an approval that is rejected sends the ticket to a person.",
+                 "- DEFAULT (not confirmed): for a late return the customer chooses credit or exchange; we wait for them.",
+                 "", "## Answers from the client's people", ""]
+        for c in convo:
+            lines += [f"- **{c['person']}**: {c['question']}", f"  - {json.dumps(c['answer'])[:1500]}"]
+        (d / f"mold-{version}.md").write_text("\n".join(lines) + "\n")
+
+
+def _year(virtual_now: Any) -> int:
+    try:
+        return datetime.fromisoformat(str(virtual_now).replace("Z", "+00:00")).year
+    except Exception:
+        return date.today().year
+
+
+async def _run_checks() -> tuple[bool, str]:
+    proc = await asyncio.create_subprocess_exec(
+        "python", "-m", "pytest", "-q", "tests", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    out, _ = await proc.communicate()
+    return proc.returncode == 0, out.decode(errors="replace")
+
+
+def _release_log(pid: str, release: dict, run_id: str | None) -> None:
+    with open("RELEASES.md", "a") as f:
+        f.write(f"| {pid} | {release['version']} | {release['commit_sha']} | "
+                f"{datetime.utcnow().isoformat()}Z | {run_id or ''} |\n")
