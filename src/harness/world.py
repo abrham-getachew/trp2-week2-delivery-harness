@@ -33,7 +33,8 @@ ALIASES = {
     "channel": ["channel", "channel_id"],
     "summary": ["summary", "reason", "description", "text"],
     "idempotency_key": ["idempotency_key"],
-    "person_id": ["person_id", "person"],
+    "person_id": ["persona_id", "person_id", "person"],
+    "persona_id": ["persona_id", "person_id", "person"],
     "question": ["question", "text"],
 }
 

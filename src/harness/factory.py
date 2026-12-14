@@ -219,11 +219,19 @@ class Factory:
         people = dict(FALLBACK_PEOPLE)
         brief = None
         try:
-            brief = await fw.call("world_brief")
-            plist = brief.get("people", []) if isinstance(brief, dict) else []
+            # new brief: "view" shows the people; older brief: "world_brief"
+            try:
+                brief = await fw.call("view", retries=1)
+            except WorldError:
+                brief = await fw.call("world_brief", retries=1)
+            plist = []
+            if isinstance(brief, dict):
+                plist = brief.get("people") or brief.get("personas") or brief.get("persons") or []
             for person in plist:
-                role = " " + str(person.get("role", "")).lower() + " "
-                who = person.get("person_id") or person.get("id")
+                if not isinstance(person, dict):
+                    continue
+                role = " " + str(person.get("role", "")) .lower() + " " + str(person.get("name", "")).lower() + " "
+                who = person.get("persona_id") or person.get("person_id") or person.get("id")
                 if not who:
                     continue
                 if "operations" in role or "head" in role:
@@ -242,9 +250,15 @@ class Factory:
         for role, q in QUESTIONS:
             person = people[role]
             try:
-                ans = await fw.call("world_ask", person_id=person, question=q)
+                ans = await fw.call("ask_person", retries=2, persona_id=person, question=q[:500])
             except WorldError as e:
-                ans = f"(no answer: {e})"
+                if "unknown tool" in str(e).lower() or "not found" in str(e).lower():
+                    try:
+                        ans = await fw.call("world_ask", retries=2, person_id=person, question=q[:500])
+                    except WorldError as e2:
+                        ans = f"(no answer: {e2})"
+                else:
+                    ans = f"(no answer: {e})"
             row = {"time": datetime.utcnow().isoformat() + "Z", "order_id": order["order_id"],
                    "person": person, "question": q, "answer": ans}
             convo.append(row)

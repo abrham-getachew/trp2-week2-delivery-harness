@@ -66,15 +66,15 @@ def act(tool, key, data):
 
 
 @w.tool()
-def world_brief() -> dict:
+def view() -> dict:
     return {"request": "refund desk", "people": [
-        {"person_id": "rosa", "role": "Head of customer operations"}, {"person_id": "tomas", "role": "Finance lead"},
-        {"person_id": "ivy", "role": "Support team lead"}, {"person_id": "sam", "role": "IT"}]}
+        {"persona_id": "rosa", "role": "Head of customer operations"}, {"persona_id": "tomas", "role": "Finance lead"},
+        {"persona_id": "ivy", "role": "Support team lead"}, {"persona_id": "sam", "role": "IT"}]}
 
 
 @w.tool()
-def world_ask(person_id: str, question: str) -> str:
-    return f"{person_id} answers: see the brief."
+def ask_person(persona_id: str, question: str) -> str:
+    return f"{persona_id} answers: see the brief."
 
 
 @w.tool()

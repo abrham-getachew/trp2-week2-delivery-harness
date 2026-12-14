@@ -7,7 +7,7 @@ Week 2 interim: it runs the **Halden Trail refund desk**.
 
 - **Front door** (`src/harness/server.py`): an MCP server at `/mcp` with `describe`, `submit_order`,
   `order_status`, `deliver`. Every call is checked: Bearer secret + `X-SimHours-Signature` HMAC (max 5 min old).
-- **Factory** (`src/harness/factory.py`): for an order it asks the client's people (`world_ask`),
+- **Factory** (`src/harness/factory.py`): for an order it asks the client's people (`view`, then `ask_person`),
   writes a mold (`molds/`), runs the checks (`tests/`), starts version v1 and calls `mark_build_complete`.
   For a change order it starts v2 beside v1, switches traffic, and calls `report_change_live`.
 - **Refund desk** (`src/refund_desk/`):

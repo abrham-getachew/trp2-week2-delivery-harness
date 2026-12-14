@@ -2,3 +2,4 @@ mcp>=1.12,<2
 httpx>=0.27
 uvicorn>=0.30
 pytest>=8
+truststore>=0.9

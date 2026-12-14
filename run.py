@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-# Use the Windows certificate store (works behind company SSL inspection, e.g. Cisco Umbrella)
+# Use the Windows/Mac certificate store (works behind company SSL inspection, e.g. Cisco Umbrella)
 try:
     import truststore
     truststore.inject_into_ssl()
