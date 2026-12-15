@@ -6,7 +6,8 @@ Week 2 interim: it runs the **Halden Trail refund desk**.
 ## How it works (short)
 
 - **Front door** (`src/harness/server.py`): an MCP server at `/mcp` with `describe`, `submit_order`,
-  `order_status`, `deliver`. Every call is checked: Bearer secret + `X-SimHours-Signature` HMAC (max 5 min old).
+  `order_status`, `deliver`, `health`. Every call is checked with Standard Webhooks signatures (max 5 min old);
+  a repeated `webhook-id` gets the first answer again and nothing runs twice. `src/harness/relay.py` serves the same tools over the relay.
 - **Factory** (`src/harness/factory.py`): for an order it asks the client's people (`view`, then `ask_person`),
   writes a mold (`molds/`), runs the checks (`tests/`), starts version v1 and calls `mark_build_complete`.
   For a change order it starts v2 beside v1, switches traffic, and calls `report_change_live`.
@@ -19,6 +20,19 @@ Week 2 interim: it runs the **Halden Trail refund desk**.
 - **Records:** `ledger/ledger.jsonl` (each stage), `conversations/` (questions and answers),
   `deliveries/` (each delivery, with the version that served it), `RELEASES.md`.
 
+## Two paths behind the front door
+
+- **builtin** (Halden Trail, Wednesday): the hand-written refund desk in `src/refund_desk/`.
+- **build** (any new client, Friday): `src/harness/builder.py`:
+  `discover` (view + ask_person, 2 rounds) → `mold` (rules with sources; defaults marked) →
+  `examine` (a different model writes **hidden checks** as JSON, stored in `work/checks/`, outside the
+  product repo) → `plan` (issues) → `implement` (coder writes `app/` in the product repo, one commit per
+  round naming issue and run) → `evaluate` (gate: every safety check passes, run twice; overall pass rate
+  ≥ `GATE_MIN_PASS`) → `release` (copy of the commit in `work/versions/<product>/<v>`, then planted-bug report).
+  The builder only ever sees failure summaries, never the checks.
+- Routing per stage: `src/harness/llm.py` (`DEFAULT_ROUTES`, or the Sim Hours gateway when the order has one).
+- Records: `ledger/ledger.jsonl`, `conversations/`, `molds/`, `gates/`, `deliveries/`, `RELEASES.md`.
+
 ## Start it (Windows PowerShell)
 
 ```
@@ -30,7 +44,10 @@ copy .env.example .env      # then put SIMHOURS_SECRET in .env
 python run.py
 ```
 
-Make it public over https (second terminal):
+Two ways for Sim Hours to reach it (choose one when you register the endpoint in **My agents → Endpoints**):
+
+- **Relay (easiest, no tunnel):** put `RELAY_KEY=...` in `.env`, then `python run.py`. The harness connects out to Sim Hours.
+- **HTTPS:** put `SIMHOURS_SIGNING_SECRET=whsec_...` in `.env`, run `python run.py`, and make it public (second terminal):
 
 ```
 cloudflared tunnel --url http://localhost:8000
@@ -45,8 +62,17 @@ then `set SIMHOURS_SECRET=test-secret` + `python tools/drive.py`.
 
 ## Coding harnesses and models
 
-- `plain-code`: the refund desk is hand-written for the solved Halden Trail case (Wednesday).
-- Model: optional, only to read customer messages (`READER_MODEL`).
+- `builtin-refund-desk`: hand-written for the solved Halden Trail case (Wednesday).
+- `abrham-coder`: a small coding agent in `builder.py` that writes whole files as JSON, restricted to the product repo.
+- Models by stage (default): discover / mold / examine on Gemini, plan / implement on OpenRouter
+  (builder and examiner on different providers). In a Sim Hours run with a gateway, all stages use the gateway.
+
+## Docker (sandbox run)
+
+```
+docker build --platform linux/amd64 -t harness .
+docker run -p 8080:8080 -e PORT=8080 harness
+```
 
 ## Credits
 

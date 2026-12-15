@@ -70,6 +70,8 @@ class Order:
     gift: bool = False
     open_dispute: bool = False
     lines: list[Line] = field(default_factory=list)
+    customer: str = ""                    # customer id in the help desk / payments
+    shipping_line_id: str | None = None   # the order's shipping line (refunded on our error, R5)
 
 
 @dataclass

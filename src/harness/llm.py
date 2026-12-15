@@ -1,0 +1,194 @@
+"""Model calls with routing, retries and a cost record.
+
+Every stage asks for a model by its stage name ("discover", "mold", "examine",
+"plan", "implement", "read_ticket"). ROUTES decides which provider and model
+serve it. Each call returns the text and usage; the caller writes the ledger.
+
+Providers (all OpenAI-compatible chat/completions):
+  gateway     - the metered model service Sim Hours sends in submit_order (or
+                SIMHOURS_MODEL_OPENAI_BASE_URL + SIMHOURS_MODEL_API_KEY in the sandbox)
+  openrouter  - OPENROUTER_API_KEY
+  gemini      - GEMINI_API_KEY (Google's OpenAI-compatible endpoint)
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+
+import httpx
+
+log = logging.getLogger("llm")
+
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+
+# Default routing. Builder and examiner use DIFFERENT providers on purpose:
+# the examiner is a second opinion, not a copy of the builder.
+DEFAULT_ROUTES = {
+    "discover":    ("gemini", "gemini-2.5-flash"),
+    "mold":        ("gemini", "gemini-2.5-flash"),
+    "examine":     ("gemini", "gemini-2.5-flash"),
+    "plan":        ("openrouter", "qwen/qwen3-coder:free"),
+    "implement":   ("openrouter", "qwen/qwen3-coder:free"),
+    "read_ticket": ("gemini", "gemini-2.5-flash-lite"),
+}
+# When Sim Hours gives a gateway, every stage uses it (its cost is measured by Sim Hours).
+GATEWAY_ROUTES = {
+    "discover":    ("gateway", os.getenv("GATEWAY_SMALL_MODEL", "gpt-4o-mini")),
+    "mold":        ("gateway", os.getenv("GATEWAY_SMALL_MODEL", "gpt-4o-mini")),
+    "examine":     ("gateway", os.getenv("GATEWAY_EXAMINER_MODEL", "claude-haiku-4-5")),
+    "plan":        ("gateway", os.getenv("GATEWAY_CODER_MODEL", "gpt-4o-mini")),
+    "implement":   ("gateway", os.getenv("GATEWAY_CODER_MODEL", "gpt-4o-mini")),
+    "read_ticket": ("gateway", os.getenv("GATEWAY_SMALL_MODEL", "gpt-4o-mini")),
+}
+
+# Rough prices in USD per 1M tokens (input, output). Free tiers are 0.
+PRICES = {"gpt-4o-mini": (0.15, 0.60), "claude-haiku-4-5": (1.0, 5.0), "gpt-4.1-mini": (0.4, 1.6)}
+
+
+@dataclass
+class Usage:
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+    calls: int = 0
+    models: set = field(default_factory=set)
+
+    def add(self, other: "Usage") -> None:
+        self.tokens_in += other.tokens_in
+        self.tokens_out += other.tokens_out
+        self.cost_usd += other.cost_usd
+        self.calls += other.calls
+        self.models |= other.models
+
+
+class Budget:
+    """Kill switch: stops model calls once a run's budget is spent."""
+
+    def __init__(self, usd: float | None):
+        self.limit = usd
+        self.spent = 0.0
+
+    def check(self) -> None:
+        if self.limit is not None and self.spent >= self.limit:
+            raise RuntimeError(f"model budget spent (${self.spent:.4f} of ${self.limit})")
+
+
+class LLM:
+    def __init__(self, gateway: dict | None = None, budget_usd: float | None = None):
+        self.gateway = _gateway_from(gateway)
+        self.routes = dict(GATEWAY_ROUTES if self.gateway else DEFAULT_ROUTES)
+        override = os.getenv("ROUTES_JSON")   # e.g. {"implement": ["openrouter", "some/model"]}
+        if override:
+            for k, v in json.loads(override).items():
+                self.routes[k] = tuple(v)
+        b = budget_usd if budget_usd is not None else (self.gateway or {}).get("budget_usd")
+        if b is None and os.getenv("SIMHOURS_BUDGET_USD"):
+            b = float(os.getenv("SIMHOURS_BUDGET_USD"))
+        self.budget = Budget(b)
+
+    def route(self, stage: str) -> tuple[str, str]:
+        return self.routes.get(stage, self.routes["implement"])
+
+    def _available(self, provider: str) -> tuple[str, str] | None:
+        if provider == "gateway" and self.gateway:
+            return self.gateway["base_url"], self.gateway["api_key"]
+        if provider == "gemini" and os.getenv("GEMINI_API_KEY"):
+            return GEMINI_URL, os.environ["GEMINI_API_KEY"]
+        if provider == "openrouter" and os.getenv("OPENROUTER_API_KEY"):
+            return OPENROUTER_URL, os.environ["OPENROUTER_API_KEY"]
+        return None
+
+    def _endpoint(self, provider: str, model: str) -> tuple[str, str, str, str]:
+        ep = self._available(provider)
+        if ep:
+            return provider, model, *ep
+        for p in ("gateway", "openrouter", "gemini"):      # fall back to whatever is configured
+            ep = self._available(p)
+            if ep:
+                fallback = {"gemini": "gemini-2.5-flash", "openrouter": "qwen/qwen3-coder:free",
+                            "gateway": os.getenv("GATEWAY_SMALL_MODEL", "gpt-4o-mini")}[p]
+                return p, fallback, *ep
+        raise RuntimeError("no model key configured (set GEMINI_API_KEY or OPENROUTER_API_KEY)")
+
+    async def chat(self, stage: str, messages: list[dict], want_json: bool = False,
+                   max_tokens: int = 8000) -> tuple[str, Usage]:
+        provider, model = self.route(stage)
+        provider, model, base, key = self._endpoint(provider, model)
+        body: dict = {"model": model, "messages": messages, "temperature": 0, "max_tokens": max_tokens}
+        if want_json:
+            body["response_format"] = {"type": "json_object"}
+        delay = 2.0
+        for attempt in range(5):
+            self.budget.check()
+            try:
+                async with httpx.AsyncClient(timeout=180) as c:
+                    r = await c.post(f"{base.rstrip('/')}/chat/completions",
+                                     headers={"Authorization": f"Bearer {key}"}, json=body)
+                if r.status_code in (429, 500, 502, 503, 504):
+                    raise httpx.HTTPStatusError(f"{r.status_code}", request=r.request, response=r)
+                if r.status_code == 400 and want_json and "response_format" in body:
+                    body.pop("response_format")       # some free models refuse json mode
+                    continue
+                r.raise_for_status()
+                data = r.json()
+                text = data["choices"][0]["message"].get("content") or ""
+                u = data.get("usage") or {}
+                usage = Usage(u.get("prompt_tokens", 0), u.get("completion_tokens", 0), 0.0, 1, {f"{provider}:{model}"})
+                pin, pout = PRICES.get(model, (0.0, 0.0))
+                usage.cost_usd = (usage.tokens_in * pin + usage.tokens_out * pout) / 1e6
+                if isinstance(u.get("cost"), (int, float)):
+                    usage.cost_usd = float(u["cost"])
+                self.budget.spent += usage.cost_usd
+                return text, usage
+            except (httpx.HTTPError, KeyError, ValueError) as e:
+                log.warning("model %s/%s attempt %d failed: %s", provider, model, attempt + 1, e)
+                if attempt == 4:
+                    raise RuntimeError(f"model call failed for stage {stage}: {e}") from e
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 30)
+        raise RuntimeError("unreachable")
+
+    async def chat_json(self, stage: str, messages: list[dict], max_tokens: int = 8000) -> tuple[dict, Usage]:
+        text, usage = await self.chat(stage, messages, want_json=True, max_tokens=max_tokens)
+        return parse_json(text), usage
+
+
+def parse_json(text: str):
+    text = text.strip()
+    m = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
+    if m:
+        text = m.group(1).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        start = min([i for i in (text.find("{"), text.find("[")) if i >= 0] or [0])
+        end = max(text.rfind("}"), text.rfind("]"))
+        return json.loads(text[start:end + 1])
+
+
+def _gateway_from(gw: dict | None) -> dict | None:
+    gw = dict(gw or {})
+    base = None
+    for k in ("openai_base_url", "openai_url", "base_url", "openai"):
+        v = gw.get(k)
+        if isinstance(v, dict):
+            v = v.get("base_url") or v.get("url")
+        if v:
+            base = v
+            break
+    base = base or os.getenv("SIMHOURS_MODEL_OPENAI_BASE_URL")
+    key = gw.get("api_key") or gw.get("key") or os.getenv("SIMHOURS_MODEL_API_KEY")
+    if base and key:
+        return {"base_url": str(base), "api_key": str(key),
+                "budget_usd": gw.get("budget_usd") or gw.get("budget")}
+    return None
+
+
+def now() -> float:
+    return time.time()

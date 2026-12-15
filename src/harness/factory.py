@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import logging
 import re
 import subprocess
@@ -56,6 +57,14 @@ def ledger(product: str, stage: str, started: float, outcome: str, **extra) -> N
         f.write(json.dumps(row) + "\n")
 
 
+def choose_mode(order: dict) -> str:
+    """builtin = the hand-written Halden Trail refund desk; build = the harness builds the app."""
+    m = os.getenv("HARNESS_MODE", "auto")
+    if m in ("builtin", "build"):
+        return m
+    return "builtin" if "halden" in (order.get("client_name") or "").lower() else "build"
+
+
 def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "product"
 
@@ -81,11 +90,21 @@ class Factory:
             app = self._start_version(product_id, version)   # after a restart
         return app
 
-    def _start_version(self, product_id: str, version: str) -> RefundDesk | None:
+    def _start_version(self, product_id: str, version: str):
         p = self.store.get("products", product_id) or {}
         w = p.get("world")
         if not w:
             return None
+        if p.get("mode") == "build":
+            from .llm import LLM
+            from .runtime import GeneratedApp
+            vdir = (p.get("version_dirs") or {}).get(version)
+            if not vdir:
+                return None
+            app = GeneratedApp(product_id, version, Path(vdir), World(w["mcp_url"], w["app_token"]),
+                               self.store, LLM(p.get("gateway")))
+            self.desks[(product_id, version)] = app
+            return app
         policy = POLICY_V1 if version == "v1" else policy_v2(int(p.get("year", date.today().year)))
         app = RefundDesk(version, policy, World(w["mcp_url"], w["app_token"]), self.store, p.get("gateway"))
         self.desks[(product_id, version)] = app
@@ -101,10 +120,13 @@ class Factory:
         kind = order.get("kind", "new_product")
         if kind == "change":
             product_id = order["product_id"]
+            mode = (self.store.get("products", product_id) or {}).get("mode", "builtin")
         else:
-            product_id = slug(order.get("client_name") or "client") + "-refund-desk"
+            mode = choose_mode(order)
+            suffix = "-refund-desk" if mode == "builtin" else "-app"
+            product_id = slug(order.get("client_name") or "client") + suffix
         rec = {"order_id": oid, "kind": kind, "product_id": product_id, "state": "queued", "stage": "queued",
-               "note": "", "release": None, "order": order}
+               "note": "", "release": None, "order": order, "mode": mode}
         self.store.put("orders", oid, rec)
         self.tasks[oid] = asyncio.create_task(self._run(oid))
         return {"accepted": True, "product_id": product_id, "message": f"Order {oid} accepted ({kind})."}
@@ -124,7 +146,9 @@ class Factory:
     async def _run(self, oid: str) -> None:
         r = self.store.get("orders", oid)
         try:
-            if r["kind"] == "change":
+            if r.get("mode") == "build":
+                await (self._build_change(r) if r["kind"] == "change" else self._build_new(r))
+            elif r["kind"] == "change":
                 await self._change(r)
             else:
                 await self._new_product(r)
@@ -214,6 +238,84 @@ class Factory:
         _release_log(pid, release, order.get("run_id"))
         self._set(oid, state="live", stage="live", release=release, note=f"{new} live")
         await fw.close()
+
+    # ---------- build mode: a product the harness has never seen ----------
+
+    async def _build_new(self, r: dict) -> None:
+        from .builder import Builder
+        from .llm import LLM
+        oid, pid, order = r["order_id"], r["product_id"], r["order"]
+        world = order["world"]
+        fw = World(world["mcp_url"], world["factory_token"])
+        llm = LLM(order.get("model_gateway"))
+        self.store.put("products", pid, {"world": world, "gateway": order.get("model_gateway"), "mode": "build",
+                                         "live": None, "versions": [], "version_dirs": {}})
+        b = Builder(pid, order, llm, fw)
+        self._set(oid, state="discovering", stage="discover")
+        await b.discover()
+        self._set(oid, state="building", stage="mold")
+        mold = await b.mold("v1")
+        self.store.put("molds", pid, mold)
+        self._set(oid, stage="examine")
+        checks = await b.examine(mold, "v1")
+        self._set(oid, stage="plan")
+        issues = await b.plan(mold, "v1")
+        self._set(oid, state="testing", stage="implement+evaluate")
+        gate = await b.implement_and_gate(mold, checks, issues, "v1")
+        if not gate.get("passed"):
+            raise RuntimeError(f"gate did not pass (best pass rate {gate.get('pass_rate')})")
+        self._set(oid, state="deploying", stage="release")
+        rel = await b.release("v1", gate)
+        await self._go_live(pid, "v1", rel["dir"])
+        release = {k: rel[k] for k in ("product_id", "version", "repo_url", "commit_sha")}
+        release["notes"] = f"Built by the harness; hidden-check pass rate {gate.get('pass_rate')}."
+        await fw.call("mark_build_complete", order_id=oid, release=release)
+        _release_log(pid, release, order.get("run_id"))
+        self._set(oid, state="live", stage="live", release=release, note="v1 live")
+
+    async def _build_change(self, r: dict) -> None:
+        from .builder import Builder
+        from .llm import LLM
+        oid, pid, order = r["order_id"], r["product_id"], r["order"]
+        p = self.store.get("products", pid) or {}
+        world = {**(p.get("world") or {}), **(order.get("world") or {})}
+        fw = World(world["mcp_url"], world["factory_token"])
+        llm = LLM(order.get("model_gateway") or p.get("gateway"))
+        new = f"v{len(p.get('versions', [])) + 1}"
+        b = Builder(pid, {**order, "client_name": order.get("client_name") or pid}, llm, fw)
+        try:
+            await fw.call("view", retries=1)          # loads tool schemas
+        except WorldError:
+            pass
+        self._set(oid, state="building", stage="mold")
+        b.convo = [{"person": "client", "question": "change order", "answer": order.get("request_text", "")}]
+        mold = await b.mold(new, change_text=order.get("request_text"), previous=self.store.get("molds", pid))
+        self.store.put("molds", pid, mold)
+        self._set(oid, stage="examine")
+        checks = await b.examine(mold, new)
+        issues = [{"number": 0, "title": f"Change order {oid}", "body": order.get("request_text", "")}]
+        self._set(oid, state="testing", stage="implement+evaluate")
+        gate = await b.implement_and_gate(mold, checks, issues, new)
+        if not gate.get("passed"):
+            raise RuntimeError(f"change gate did not pass (best {gate.get('pass_rate')}); old version stays live")
+        self._set(oid, state="deploying", stage="release")
+        rel = await b.release(new, gate)
+        await self._go_live(pid, new, rel["dir"])          # blue-green: start beside old, then switch
+        await fw.call("report_change_live", order_id=oid, version=new, commit_sha=rel["commit_sha"])
+        release = {k: rel[k] for k in ("product_id", "version", "repo_url", "commit_sha")}
+        _release_log(pid, release, order.get("run_id"))
+        self._set(oid, state="live", stage="live", release=release, note=f"{new} live")
+
+    async def _go_live(self, pid: str, version: str, vdir: str) -> None:
+        p = self.store.get("products", pid)
+        p.setdefault("version_dirs", {})[version] = vdir
+        self.store.put("products", pid, p)
+        app = self._start_version(pid, version)       # new version runs beside the old one
+        if not app or not app.healthy():
+            raise RuntimeError(f"{version} is not healthy; old version stays live")
+        p = self.store.get("products", pid)
+        p.update(live=version, versions=p.get("versions", []) + [version])
+        self.store.put("products", pid, p)             # the switch: new deliveries go to the new version
 
     async def _discover(self, fw: World, pid: str, order: dict) -> list[dict]:
         people = dict(FALLBACK_PEOPLE)

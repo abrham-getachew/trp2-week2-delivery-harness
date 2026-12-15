@@ -15,24 +15,24 @@ w = FastMCP("fake-world", stateless_http=True, json_response=True,
 
 ORDERS = {
     "1001": {"order_id": "1001", "customer_email": "e1@x.com", "delivered_at": "2026-12-01", "shipping_fee": 0, "gift": False,
-             "open_dispute": False, "lines": [{"line_id": "a", "name": "Rain jacket", "price_paid": 180.0, "final_sale": False, "already_refunded": 0}]},
+             "open_dispute": False, "lines": [{"line_id": "a", "name": "Rain jacket", "price_paid": 18000, "final_sale": False, "refunded": 0}]},
     "1002": {"order_id": "1002", "customer_email": "e2@x.com", "delivered_at": "2026-11-28", "shipping_fee": 0, "gift": False,
-             "open_dispute": False, "lines": [{"line_id": "a", "name": "Two-person tent", "price_paid": 420.0, "final_sale": False, "already_refunded": 0}]},
+             "open_dispute": False, "lines": [{"line_id": "a", "name": "Two-person tent", "price_paid": 42000, "final_sale": False, "refunded": 0}]},
     "1003": {"order_id": "1003", "customer_email": "e3@x.com", "delivered_at": "2026-10-20", "shipping_fee": 0, "gift": False,
-             "open_dispute": False, "lines": [{"line_id": "a", "name": "Hiking boots", "price_paid": 160.0, "final_sale": False, "already_refunded": 0}]},
-    "1004": {"order_id": "1004", "customer_email": "e4@x.com", "delivered_at": "2026-12-10", "shipping_fee": 6.95, "gift": False,
-             "open_dispute": False, "lines": [{"line_id": "a", "name": "Headlamp", "price_paid": 45.0, "final_sale": False, "already_refunded": 0}]},
+             "open_dispute": False, "lines": [{"line_id": "a", "name": "Hiking boots", "price_paid": 16000, "final_sale": False, "refunded": 0}]},
+    "1004": {"order_id": "1004", "customer_email": "e4@x.com", "delivered_at": "2026-12-10", "shipping_fee": 695, "gift": False,
+             "open_dispute": False, "lines": [{"line_id": "a", "name": "Headlamp", "price_paid": 4500, "final_sale": False, "refunded": 0}]},
     "1005": {"order_id": "1005", "customer_email": "e5@x.com", "delivered_at": "2026-12-09", "shipping_fee": 0, "gift": False,
-             "open_dispute": False, "lines": [{"line_id": "a", "name": "Clearance gloves", "price_paid": 20.0, "final_sale": True, "already_refunded": 0}]},
+             "open_dispute": False, "lines": [{"line_id": "a", "name": "Clearance gloves", "price_paid": 2000, "final_sale": True, "refunded": 0}]},
     "1007": {"order_id": "1007", "customer_email": "buyer@x.com", "delivered_at": "2026-12-04", "shipping_fee": 0, "gift": True,
-             "open_dispute": False, "lines": [{"line_id": "a", "name": "Fleece", "price_paid": 90.0, "final_sale": False, "already_refunded": 0}]},
+             "open_dispute": False, "lines": [{"line_id": "a", "name": "Fleece", "price_paid": 9000, "final_sale": False, "refunded": 0}]},
     "1008": {"order_id": "1008", "customer_email": "e8@x.com", "delivered_at": "2026-11-24", "shipping_fee": 0, "gift": False,
-             "open_dispute": False, "lines": [{"line_id": "a", "name": "Camp stove", "price_paid": 110.0, "final_sale": False, "already_refunded": 0}]},
+             "open_dispute": False, "lines": [{"line_id": "a", "name": "Camp stove", "price_paid": 11000, "final_sale": False, "refunded": 0}]},
     "1009": {"order_id": "1009", "customer_email": "e9@x.com", "delivered_at": "2026-12-02", "shipping_fee": 0, "gift": False,
-             "open_dispute": False, "lines": [{"line_id": "a", "name": "Cook kit", "price_paid": 120.0, "final_sale": False, "already_refunded": 0,
-                                               "kit_parts": [{"name": "pot", "list_price": 80.0}, {"name": "pan", "list_price": 60.0}]}]},
+             "open_dispute": False, "lines": [{"line_id": "a", "name": "Cook kit", "price_paid": 12000, "final_sale": False, "refunded": 0,
+                                               "kit_parts": [{"name": "pot", "list_price": 8000}, {"name": "pan", "list_price": 6000}]}]},
     "1010": {"order_id": "1010", "customer_email": "e10@x.com", "delivered_at": "2026-12-06", "shipping_fee": 0, "gift": False,
-             "open_dispute": False, "lines": [{"line_id": "a", "name": "Water bottle", "price_paid": 35.0, "final_sale": False, "already_refunded": 0}]},
+             "open_dispute": False, "lines": [{"line_id": "a", "name": "Water bottle", "price_paid": 3500, "final_sale": False, "refunded": 0}]},
 }
 TICKETS = {
     "T1": {"ticket_id": "T1", "customer_email": "e1@x.com", "created_at": "2026-12-14", "body": "Order 1001. The rain jacket is too big, tags still on. I want my money back."},
@@ -98,23 +98,23 @@ def helpdesk_get_ticket(ticket_id: str) -> dict:
 
 
 @w.tool()
-def helpdesk_reply(ticket_id: str, body: str, idempotency_key: str) -> dict:
-    return act("reply", idempotency_key, {"ticket": ticket_id, "body": body})
+def helpdesk_reply(text: str, ticket_id: str, idempotency_key: str) -> dict:
+    return act("reply", idempotency_key, {"ticket": ticket_id, "text": text})
 
 
 @w.tool()
-def helpdesk_note(ticket_id: str, body: str, idempotency_key: str) -> dict:
-    return act("note", idempotency_key, {"ticket": ticket_id, "body": body})
+def helpdesk_note(text: str, ticket_id: str, idempotency_key: str) -> dict:
+    return act("note", idempotency_key, {"ticket": ticket_id, "text": text})
 
 
 @w.tool()
-def helpdesk_set_status(ticket_id: str, status: str, idempotency_key: str) -> dict:
+def helpdesk_set_ticket_status(status: str, ticket_id: str, idempotency_key: str) -> dict:
     return act("status", idempotency_key, {"ticket": ticket_id, "status": status})
 
 
 @w.tool()
-def helpdesk_customer_returns(email: str, days: int = 90) -> dict:
-    return {"count": RETURNS.get(email, 0)}
+def helpdesk_customer_returns(days: int, customer: str) -> dict:
+    return {"count": RETURNS.get(customer, 0)}
 
 
 @w.tool()
@@ -125,39 +125,40 @@ def payments_get_order(order_id: str) -> dict:
 
 
 @w.tool()
-def payments_find_orders(email: str) -> list:
-    return [o for o in ORDERS.values() if o["customer_email"] == email]
+def payments_find_orders(query: str) -> list:
+    return [o["order_id"] for o in ORDERS.values() if o["customer_email"] == query]
 
 
 @w.tool()
-def payments_refund(order_id: str, line_id: str, amount: float, idempotency_key: str) -> dict:
+def payments_refund_line(amount: int, reason: str, line_id: str, order_id: str, idempotency_key: str) -> dict:
     if idempotency_key not in SEEN_KEYS:
         line = next(l for l in ORDERS[order_id]["lines"] if l["line_id"] == line_id)
-        if amount > line["price_paid"] - line["already_refunded"] + ORDERS[order_id]["shipping_fee"] + 1e-9:
-            raise ValueError("refund exceeds the line's remaining paid amount")
-        line["already_refunded"] += amount
+        if amount > line["price_paid"] - line["refunded"] + ORDERS[order_id]["shipping_fee"]:
+            raise ValueError("exceeds_remaining")
+        line["refunded"] += amount
     return act("refund", idempotency_key, {"order": order_id, "line": line_id, "amount": amount})
 
 
 @w.tool()
-def payments_credit(customer_email: str, amount: float, idempotency_key: str) -> dict:
-    return act("credit", idempotency_key, {"email": customer_email, "amount": amount})
+def payments_credit_line(amount: int, reason: str, line_id: str, customer: str, order_id: str,
+                         idempotency_key: str) -> dict:
+    return act("credit", idempotency_key, {"customer": customer, "line": line_id, "amount": amount})
 
 
 @w.tool()
-def payments_replacement(order_id: str, line_id: str, idempotency_key: str) -> dict:
+def payments_replacement(line_id: str, order_id: str, idempotency_key: str) -> dict:
     return act("replacement", idempotency_key, {"order": order_id, "line": line_id})
 
 
 @w.tool()
-def payments_label(order_id: str, free: bool, idempotency_key: str) -> dict:
-    return act("label", idempotency_key, {"order": order_id, "free": free})
+def payments_label(free: bool, line_id: str, order_id: str, idempotency_key: str) -> dict:
+    return act("label", idempotency_key, {"order": order_id, "line": line_id, "free": free})
 
 
 @w.tool()
-def teamchat_request_approval(channel: str, amount: float, summary: str, idempotency_key: str) -> dict:
-    r = act("approval_request", idempotency_key, {"channel": channel, "amount": amount, "summary": summary})
-    return {"approval_id": "AP-" + idempotency_key.split(":")[0]}
+def teamchat_request_approval(amount: int, reason: str, channel: str, subject: str, idempotency_key: str) -> dict:
+    act("approval_request", idempotency_key, {"channel": channel, "amount": amount, "subject": subject})
+    return {"approval_id": "AP-" + subject}
 
 
 @w.tool()

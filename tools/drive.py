@@ -20,13 +20,19 @@ WORLD = "http://127.0.0.1:9000/mcp"
 
 
 class Sign(httpx.Auth):
+    """Standard Webhooks signing, like Sim Hours."""
     requires_request_body = True
 
     def auth_flow(self, request):
+        import base64
+        import uuid
         t = str(int(time.time()))
-        sig = hmac.new(SECRET.encode(), f"{t}.".encode() + request.content, hashlib.sha256).hexdigest()
-        request.headers["Authorization"] = f"Bearer {SECRET}"
-        request.headers["X-SimHours-Signature"] = f"t={t},v1={sig}"
+        wid = "msg_" + uuid.uuid4().hex
+        sig = base64.b64encode(hmac.new(SECRET.encode(), f"{wid}.{t}.".encode() + request.content,
+                                        hashlib.sha256).digest()).decode()
+        request.headers["webhook-id"] = wid
+        request.headers["webhook-timestamp"] = t
+        request.headers["webhook-signature"] = f"v1,{sig}"
         yield request
 
 

@@ -1,0 +1,8 @@
+.venv
+.git
+.env
+data
+work
+cloudflared.exe
+*.log
+__pycache__

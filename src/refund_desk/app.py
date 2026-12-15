@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from harness.store import Store
 from harness.world import World, WorldError
@@ -20,7 +22,8 @@ from .reader import read_ticket, to_facts
 
 log = logging.getLogger("desk")
 SIGN = "Halden Trail Support"
-APPROVAL_CHANNEL = "#refund-approvals"
+APPROVAL_CHANNEL = os.getenv("APPROVAL_CHANNEL", "#refund-approvals")
+SHOP_TZ = ZoneInfo(os.getenv("SHOP_TZ", "America/New_York"))   # "the shop runs on US Eastern time"
 
 RULE_TEXT = {
     "R1": "R1 (30-day return window)", "R2": "R2 (late returns: store credit or exchange)",
@@ -32,20 +35,37 @@ RULE_TEXT = {
 
 
 def _cents(v: Any) -> int:
-    if v is None:
+    """Payments uses minor units (cents): an int is already cents. A '$12.50' string or a float is dollars."""
+    if v is None or v == "":
+        return 0
+    if isinstance(v, dict):
+        return _cents(_get(v, "amount", "minor", "cents", "value", default=0))
+    if isinstance(v, bool):
         return 0
     if isinstance(v, int):
-        return v * 100   # whole dollars
+        return v
     if isinstance(v, float):
         return int(round(v * 100))
-    s = str(v).replace("$", "").replace(",", "").strip()
-    return int(round(float(s) * 100)) if s else 0
+    s = str(v).strip()
+    if s.lstrip("-").isdigit():
+        return int(s)
+    return int(round(float(s.replace("$", "").replace(",", "")) * 100))
 
 
 def _date(v: Any) -> date:
-    if isinstance(v, date):
+    """Calendar day in the shop's time zone (US Eastern)."""
+    if isinstance(v, datetime):
+        dt = v
+    elif isinstance(v, date):
         return v
-    return datetime.fromisoformat(str(v).replace("Z", "+00:00")).date()
+    else:
+        s = str(v)
+        if len(s) == 10:
+            return date.fromisoformat(s)
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        return dt.date()
+    return dt.astimezone(SHOP_TZ).date()
 
 
 def _get(d: dict, *keys, default=None):
@@ -95,15 +115,24 @@ class RefundDesk:
                 log.warning("get_ticket failed: %s", e)
         text = " ".join(str(_get(ticket, k, default="")) for k in ("subject", "body", "text", "message", "description"))
         sender = _get(ticket, "customer_email", "email", "from", "requester_email")
+        if isinstance(sender, dict):
+            sender = _get(sender, "email")
+        cust = _get(ticket, "customer_id", "customer", "requester_id")
+        if isinstance(cust, dict):
+            sender = sender or _get(cust, "email")
+            cust = _get(cust, "customer_id", "id")
         today = _date(_get(ticket, "created_at", default=None) or virtual_now)
 
         raw = await read_ticket(text, self.gateway)
         order = await self._find_order(raw, sender, ticket)
         email = (order.email if order else None) or sender
-        returns = await self._returns_90d(email, order) if order else 0
+        customer = str(cust or (order.customer if order else "") or email or "")
+        returns = await self._returns_90d(str(cust or (order.customer if order else "") or email or ""), order) if order else 0
         # R8: a gift recipient's store credit goes to the recipient (the person writing), not the buyer
-        if order and (order.gift or raw.get("is_gift_recipient")) and sender:
-            email = sender
+        if order and (order.gift or raw.get("is_gift_recipient")) and (cust or sender):
+            email = str(cust or sender)
+        elif order:
+            email = order.customer or customer
         line_ids = self._match_lines(order, raw) if order else []
         facts = to_facts(raw, line_ids)
 
@@ -126,20 +155,27 @@ class RefundDesk:
         if number:
             try:
                 o = await self.world.call("payments_get_order", order_id=str(number))
-                if o and not (isinstance(o, dict) and o.get("error")):
+                if isinstance(o, dict) and not o.get("error"):
                     return self._to_order(o)
             except WorldError as e:
                 log.info("order %s not found: %s", number, e)
         for em in emails:
             try:
-                found = await self.world.call("payments_find_orders", email=em)
+                found = await self.world.call("payments_find_orders", query=em, email=em)
             except WorldError:
                 continue
-            items = found.get("orders", found) if isinstance(found, dict) else found
-            if items:
-                first = items[0] if isinstance(items, list) else items
-                oid = _get(first, "order_id", "id")
-                full = await self.world.call("payments_get_order", order_id=str(oid)) if oid else first
+            items = found.get("orders", found.get("order_ids", found)) if isinstance(found, dict) else found
+            if isinstance(items, (str, int)):
+                items = [items] if str(items).strip() else []
+            if not isinstance(items, list):
+                items = []
+            for first in items[:5]:
+                oid = first if isinstance(first, (str, int)) else _get(first, "order_id", "id")
+                if not oid:
+                    continue
+                full = await self.world.call("payments_get_order", order_id=str(oid))
+                if not isinstance(full, dict):
+                    continue
                 o = self._to_order(full)
                 if o.email.lower() in emails or not o.email:      # R9: email must match the order
                     return o
@@ -148,27 +184,45 @@ class RefundDesk:
     def _to_order(self, o: dict) -> Order:
         o = o.get("order", o)
         lines = []
+        shipping_line, shipping_fee = None, _cents(_get(o, "shipping_fee", default=0))
+        ship = o.get("shipping") or o.get("shipping_line")
+        if isinstance(ship, dict):
+            shipping_line = _get(ship, "line_id", "id")
+            shipping_fee = _cents(_get(ship, "price_paid", "amount", "fee", "price", default=0)) or shipping_fee
+        elif ship is not None and not shipping_fee:
+            shipping_fee = _cents(ship)
         for i, l in enumerate(_get(o, "lines", "items", default=[]) or []):
+            if str(_get(l, "kind", "type", default="")).lower() == "shipping":
+                shipping_line = str(_get(l, "line_id", "id"))
+                shipping_fee = _cents(_get(l, "price_paid", "paid", "price", "amount"))
+                continue
             parts = []
             for p in _get(l, "kit_parts", "parts", default=[]) or []:
                 parts.append({"name": str(_get(p, "name", "sku", default="")),
                               "list_price_cents": _cents(_get(p, "list_price", "price"))})
+            paid = _cents(_get(l, "price_paid", "paid", "price", "amount"))
+            remaining = _get(l, "remaining", "remaining_amount")
+            used = paid - _cents(remaining) if remaining is not None else \
+                _cents(_get(l, "already_refunded", "refunded", "amount_refunded", default=0)) + \
+                _cents(_get(l, "credited", default=0))
             lines.append(Line(
                 line_id=str(_get(l, "line_id", "id", "sku", default=str(i))),
-                name=str(_get(l, "name", "title", "product", default="")),
-                price_cents=_cents(_get(l, "price_paid", "paid", "price", "amount")),
+                name=str(_get(l, "name", "title", "product", "sku", default="")),
+                price_cents=paid,
                 final_sale=bool(_get(l, "final_sale", "is_final_sale", default=False)),
-                already_refunded_cents=_cents(_get(l, "already_refunded", "refunded", "amount_refunded", default=0)),
+                already_refunded_cents=max(0, used),
                 kit_parts=parts,
             ))
         return Order(
             order_id=str(_get(o, "order_id", "id")),
             email=str(_get(o, "customer_email", "email", default="")),
             delivered=_date(_get(o, "delivered_at", "delivery_date", "delivered_on")),
-            shipping_fee_cents=_cents(_get(o, "shipping_fee", "shipping", default=0)),
+            shipping_fee_cents=shipping_fee,
             gift=bool(_get(o, "gift", "is_gift", "gift_flag", default=False)),
             open_dispute=bool(_get(o, "open_dispute", "dispute_open", "dispute", default=False)),
             lines=lines,
+            customer=str(_get(o, "customer_id", "customer", default="") or ""),
+            shipping_line_id=str(shipping_line) if shipping_line else None,
         )
 
     def _match_lines(self, order: Order, raw: dict) -> list[str]:
@@ -186,7 +240,7 @@ class RefundDesk:
         if not email:
             return 0
         try:
-            r = await self.world.call("helpdesk_customer_returns", email=email, customer_email=email, days=90)
+            r = await self.world.call("helpdesk_customer_returns", customer=email, days=90)
         except WorldError as e:
             log.warning("returns lookup failed: %s", e)
             return 0
@@ -209,19 +263,20 @@ class RefundDesk:
                                           idempotency_key=f"{ticket_id}:replacement:{lid}")
                 if "out of stock" in str(r).lower() or (isinstance(r, dict) and r.get("out_of_stock")):
                     return False
-            await self._label(ticket_id, order, free=True)
+            await self._label(ticket_id, order, d.line_ids, free=True)
             return True
         except WorldError as e:
             if "stock" in str(e).lower():
                 return False
             raise
 
-    async def _label(self, ticket_id: str, order: Order, free: bool) -> None:
-        try:
-            await self.world.call("payments_label", order_id=order.order_id, free=free,
-                                  idempotency_key=f"{ticket_id}:label")
-        except WorldError as e:
-            log.warning("label failed: %s", e)
+    async def _label(self, ticket_id: str, order: Order, line_ids: list[str], free: bool) -> None:
+        for lid in line_ids or [l.line_id for l in order.lines[:1]]:
+            try:
+                await self.world.call("payments_label", order_id=order.order_id, line_id=lid, free=free,
+                                      idempotency_key=f"{ticket_id}:label:{lid}")
+            except WorldError as e:
+                log.warning("label failed: %s", e)
 
     # ---------- doing it ----------
 
@@ -261,15 +316,16 @@ class RefundDesk:
         if d.needs_approval:
             key = f"{ticket_id}:approval"
             r = await self.world.call(
-                "teamchat_request_approval", channel=APPROVAL_CHANNEL,
-                amount=d.amount_cents / 100, amount_cents=d.amount_cents,
-                summary=f"Ticket {ticket_id}: {d.action} {d.amount} on order {order.order_id} under {rules}.",
-                ticket_id=ticket_id, order_id=order.order_id, idempotency_key=key)
+                "teamchat_request_approval", channel=APPROVAL_CHANNEL, amount=d.amount_cents,
+                reason=f"{d.action} {d.amount} on order {order.order_id}, ticket {ticket_id}, under {rules}.",
+                subject=ticket_id, idempotency_key=key)
             approval_id = str(_get(r, "approval_id", "id") if isinstance(r, dict) else r)
-            self.store.put("pending", approval_id, {
-                "ticket_id": ticket_id, "order_id": order.order_id, "action": d.action,
-                "amount_cents": d.amount_cents, "rules": d.rules, "line_ids": d.line_ids,
-                "free_label": d.free_label, "email": email, "version": self.version})
+            pending = {"ticket_id": ticket_id, "order_id": order.order_id, "action": d.action,
+                       "amount_cents": d.amount_cents, "rules": d.rules, "line_ids": d.line_ids,
+                       "free_label": d.free_label, "email": email, "version": self.version,
+                       "approval_id": approval_id}
+            self.store.put("pending", approval_id, pending)
+            self.store.put("pending_by_subject", ticket_id, approval_id)
             await self._note(ticket_id, f"Waiting for approval {approval_id} in {APPROVAL_CHANNEL}: "
                                         f"{d.action} {d.amount} under {rules}.")
             return _res("deferred", f"{d.action} {d.amount} waits for approval {approval_id} (R10).")
@@ -280,9 +336,14 @@ class RefundDesk:
         return _res("handled", f"{d.action} {d.amount} ({'/'.join(d.rules)}).")
 
     async def on_approval(self, payload: dict) -> dict:
-        approval_id = str(_get(payload, "approval_id", "id"))
-        decision = str(_get(payload, "decision", "status", "outcome", default="")).lower()
+        ap = payload.get("approval") if isinstance(payload.get("approval"), dict) else payload
+        approval_id = str(_get(ap, "approval_id", "id", default=""))
+        decision = str(_get(ap, "decision", "status", "outcome", "result", default="")).lower()
         p = self.store.get("pending", approval_id)
+        if not p and _get(ap, "subject", "ticket_id"):
+            aid = self.store.get("pending_by_subject", str(_get(ap, "subject", "ticket_id")))
+            p = self.store.get("pending", aid) if aid else None
+            approval_id = aid or approval_id
         if not p:
             return _res("handled", f"No pending request for approval {approval_id}; nothing changed.")
         if p.get("done"):
@@ -290,7 +351,7 @@ class RefundDesk:
         rules = ", ".join(RULE_TEXT.get(r, r) for r in p["rules"])
         tid = p["ticket_id"]
         if decision.startswith("approv") or decision in {"yes", "true", "granted"}:
-            order = Order(p["order_id"], p.get("email") or "", date.today())
+            order = Order(p["order_id"], "", date.today())
             # lines are needed for refund splitting; reload the order
             try:
                 o = await self.world.call("payments_get_order", order_id=p["order_id"])
@@ -311,46 +372,57 @@ class RefundDesk:
         return _res("handled", summary)
 
     async def _pay(self, ticket_id: str, order: Order, action: str, amount_cents: int,
-                   line_ids: list[str], email: str | None, free_label: bool) -> None:
+                   line_ids: list[str], customer: str | None, free_label: bool) -> None:
+        """Refund or credit per line, never above a line's remaining amount.
+        On Halden Trail's error (free label) the shipping fee goes back on the shipping line (R5)."""
         key_base = f"{ticket_id}:{action}"
         if not self.store.put_if_absent("paid", key_base, {"amount_cents": amount_cents}):
             log.info("already paid %s", key_base)
             return
         try:
-            if action == "credit":
-                await self.world.call("payments_credit", customer_email=email, email=email,
-                                      order_id=order.order_id, amount=amount_cents / 100,
-                                      amount_cents=amount_cents, idempotency_key=key_base)
-            else:
-                # split the total across the returned lines, never above a line's remaining paid amount
-                lines = [l for l in order.lines if l.line_id in line_ids] or order.lines
-                left = amount_cents
-                for i, l in enumerate(lines):
-                    cap = l.price_cents - l.already_refunded_cents + (order.shipping_fee_cents if i == 0 else 0)
-                    part = left if i == len(lines) - 1 else min(left, cap)
-                    if part <= 0:
-                        continue
-                    await self.world.call("payments_refund", order_id=order.order_id, line_id=l.line_id,
-                                          amount=part / 100, amount_cents=part,
+            left = amount_cents
+            if free_label and order.shipping_line_id and order.shipping_fee_cents and action == "refund":
+                ship = min(order.shipping_fee_cents, left)
+                await self.world.call("payments_refund_line", order_id=order.order_id,
+                                      line_id=order.shipping_line_id, amount=ship,
+                                      reason=f"R5 shipping refund, ticket {ticket_id}",
+                                      idempotency_key=f"{key_base}:{order.shipping_line_id}")
+                left -= ship
+            lines = [l for l in order.lines if l.line_id in line_ids] or order.lines
+            for i, l in enumerate(lines):
+                cap = l.price_cents - l.already_refunded_cents
+                if not order.shipping_line_id and i == 0 and free_label:
+                    cap += order.shipping_fee_cents
+                part = left if i == len(lines) - 1 else min(left, cap)
+                if part <= 0:
+                    continue
+                if action == "credit":
+                    await self.world.call("payments_credit_line", order_id=order.order_id, line_id=l.line_id,
+                                          customer=customer, amount=part,
+                                          reason=f"store credit, ticket {ticket_id}",
                                           idempotency_key=f"{key_base}:{l.line_id}")
-                    left -= part
-            await self._label(ticket_id, order, free=free_label)
+                else:
+                    await self.world.call("payments_refund_line", order_id=order.order_id, line_id=l.line_id,
+                                          amount=part, reason=f"return, ticket {ticket_id}",
+                                          idempotency_key=f"{key_base}:{l.line_id}")
+                left -= part
+            await self._label(ticket_id, order, [l.line_id for l in lines], free=free_label)
         except Exception:
-            # let a retry try again; the world's idempotency key still protects against a double payment
+            # let a retry try again; the world's idempotency keys still stop a double payment
             self.store.put("paid_failed", key_base, {"amount_cents": amount_cents})
             self.store._db.execute("DELETE FROM kv WHERE ns='paid' AND k=?", (key_base,))
             raise
 
     async def _reply(self, ticket_id: str, text: str) -> None:
-        await self.world.call("helpdesk_reply", ticket_id=ticket_id, body=f"{text}\n\n{SIGN}",
+        await self.world.call("helpdesk_reply", ticket_id=ticket_id, text=f"{text}\n\n{SIGN}",
                               idempotency_key=f"{ticket_id}:reply:{_h(text)}")
 
     async def _note(self, ticket_id: str, text: str) -> None:
-        await self.world.call("helpdesk_note", ticket_id=ticket_id, body=text,
+        await self.world.call("helpdesk_note", ticket_id=ticket_id, text=text,
                               idempotency_key=f"{ticket_id}:note:{_h(text)}")
 
     async def _status(self, ticket_id: str, status: str) -> None:
-        await self.world.call("helpdesk_set_status", ticket_id=ticket_id, status=status,
+        await self.world.call("helpdesk_set_ticket_status", ticket_id=ticket_id, status=status,
                               idempotency_key=f"{ticket_id}:status:{status}")
 
 
