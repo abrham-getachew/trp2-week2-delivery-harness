@@ -73,8 +73,12 @@ async def _read_with_model(text: str, base: str, key: str, model: str) -> dict:
         out = json.loads(r.json()["choices"][0]["message"]["content"])
     # safety words found by rules are never dropped by the model
     rules = read_with_rules(text)
-    for k in ("safety_incident", "legal_threat"):
+    for k in ("safety_incident", "legal_threat", "replacement_declined"):
         out[k] = bool(out.get(k)) or rules[k]
+    # if either reader sees damage or a defect, treat it as our error (R3/R5): replacement first, never a plain refund
+    if out.get("reason") not in ("defective", "damaged_on_arrival", "wrong_item") and \
+            rules["reason"] in ("defective", "damaged_on_arrival", "wrong_item"):
+        out["reason"] = rules["reason"]
     out.setdefault("order_number", rules["order_number"])
     out.setdefault("email", rules["email"])
     return out
@@ -94,8 +98,9 @@ def read_with_rules(text: str) -> dict:
     elif re.search(r"arrived (cracked|broken|damaged|bent|torn|dented|smashed)|(cracked|broken|bent|damaged) (on|when it) arriv"
                    r"|damaged (in|on|during) (arrival|delivery|shipping|transit)|broken when|in pieces when", t):
         reason = "damaged_on_arrival"
-    elif re.search(r"defect|broke|stopped working|leak|faulty|torn|tear|ripped|\bhole\b|holes|came apart|fell apart"
-                   r"|split|doesn.t work|does not work|failed|zipper (broke|failed|stuck)|seam|delaminat|frayed|snapped", t):
+    elif re.search(r"defect|broke|broken|stopped working|leak|faulty|torn|tear|ripped|\bhole\b|holes|came apart|fell apart"
+                   r"|split|doesn.t work|does not work|won.t (turn on|work|charge)|failed|zipper|seam|delaminat|frayed|snapped"
+                   r"|cracked|crack|dented|shattered|scratched|damaged|bent|dead on arrival|\bdoa\b|not working", t):
         reason = "defective"
     wants = "refund"
     if re.search(r"store credit|credit is fine", t):
@@ -117,7 +122,9 @@ def read_with_rules(text: str) -> dict:
                                   r"|still (in|boxed|in its|in the)|brand new|haven.t (worn|used)|didn.t (wear|use)", t),
         "missing_parts": bool(re.search(r"without the|missing (the|a|some)|lost the|no longer have the", t)) and "kit" not in t,
         "wants": wants,
-        "replacement_declined": bool(re.search(r"(don.t|do not|no) (want )?(a )?replacement|just (want )?(my )?money", t)),
+        "replacement_declined": bool(re.search(r"(don.t|do not|no|not) (want |need )?(a )?replacement|just (want )?(my )?money"
+                                               r"|rather (have|get) (a |my )?(refund|money)|refund instead|instead of a replacement"
+                                               r"|no replacement|don.t replace", t)),
         "safety_incident": bool(re.search(SAFETY, t)),
         "legal_threat": bool(re.search(LEGAL, t)),
         "is_gift_recipient": bool(re.search(r"(as|was) a gift|gift(ed)? to me|got it as a present", t)),

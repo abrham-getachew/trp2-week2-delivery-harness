@@ -280,7 +280,11 @@ class RefundDesk:
         if isinstance(raw_lines, dict):          # {"L1": {...}, "L2": {...}}
             raw_lines = [{"line_id": k, **v} if isinstance(v, dict) else {"line_id": k} for k, v in raw_lines.items()]
         for i, l in enumerate(raw_lines):
-            if str(_get(l, "kind", "type", default="")).lower() == "shipping":
+            lid_u = str(_get(l, "line_id", "id", default="")).upper()
+            is_ship = (str(_get(l, "kind", "type", default="")).lower() == "shipping" or lid_u.startswith("SHIP")
+                       or "shipping" in str(_get(l, "sku", default="")).lower()
+                       or str(_get(l, "name", default="")).strip().lower() in ("shipping", "shipping fee", "delivery"))
+            if is_ship:
                 shipping_line = str(_get(l, "line_id", "id"))
                 shipping_fee = _cents(_get(l, "price_paid", "paid", "price", "amount"))
                 continue

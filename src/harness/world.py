@@ -16,6 +16,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
 log = logging.getLogger("world")
+CALL_TIMEOUT_S = 30
 DATA = Path("data")
 
 # Our name for an argument -> other names a tool may use for it.
@@ -115,9 +116,20 @@ class World:
             self._ready.set()
 
     async def _call_once(self, tool: str, args: dict[str, Any]):
-        session = await self._get_session()
+        """One call with a hard time limit: a hung connection (e.g. after a 504) is dropped and
+        reconnected instead of blocking forever."""
         try:
-            return await session.call_tool(tool, self._fit_args(tool, args))
+            session = await asyncio.wait_for(self._get_session(), timeout=30)
+        except asyncio.TimeoutError:
+            await self.close()
+            raise WorldError("connect timeout")
+        limit = 45 if tool == "endpoint_inbox_next" else CALL_TIMEOUT_S
+        try:
+            return await asyncio.wait_for(session.call_tool(tool, self._fit_args(tool, args)), timeout=limit)
+        except asyncio.TimeoutError:
+            log.warning("%s timed out after %ss; reconnecting", tool, limit)
+            await self.close()
+            raise WorldError(f"{tool}: timeout")
         except Exception:
             await self.close()          # the connection may be broken: the next try reconnects
             raise

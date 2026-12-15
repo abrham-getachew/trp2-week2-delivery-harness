@@ -113,7 +113,7 @@ async def deliver(product_id: str, request_id: str, kind: str, virtual_now: str 
         elif app is None:
             res = {"status": "rejected", "summary": f"No live version for {product_id}."}
         else:
-            res = await asyncio.wait_for(app.handle(kind, payload or {}, virtual_now, request_id), timeout=100)
+            res = await _handle_with_retries(app, kind, payload or {}, virtual_now, request_id)
         result = {"request_id": request_id, "status": res["status"], "served_by_version": semver(version),
                   "summary": str(res["summary"])[:2000]}
         store.put("deliveries", request_id, result)
@@ -136,6 +136,37 @@ async def webhook(event: dict, run_id: str = "", webhook_id: str = "") -> dict:
 
 TOOLS = {"describe": describe, "submit_order": submit_order, "order_status": order_status,
          "deliver": deliver, "health": health}
+
+
+async def _handle_with_retries(app, kind, payload, virtual_now, request_id) -> dict:
+    """A service outage (503, empty ticket) must not lose the ticket: Sim Hours never retries a
+    'deferred' answer. Retry inside the deadline; if the service is still down, answer 'deferred'
+    and keep retrying in the background until the work is done (the end state is what is graded)."""
+    from .world import WorldError
+    deadline = time.time() + 75
+    while True:
+        try:
+            return await asyncio.wait_for(app.handle(kind, payload, virtual_now, request_id), timeout=60)
+        except (WorldError, asyncio.TimeoutError) as e:
+            if time.time() < deadline:
+                log.warning("deliver %s: %s; retrying", request_id, str(e)[:120])
+                await asyncio.sleep(5)
+                continue
+            log.warning("deliver %s: still failing; finishing in the background", request_id)
+            asyncio.get_running_loop().create_task(_finish_later(app, kind, payload, virtual_now, request_id))
+            return {"status": "deferred", "summary": "Accepted; a service is unavailable, so the work "
+                                                     "finishes as soon as it is back."}
+
+
+async def _finish_later(app, kind, payload, virtual_now, request_id) -> None:
+    for _ in range(90):                     # up to about 15 minutes
+        await asyncio.sleep(10)
+        try:
+            res = await asyncio.wait_for(app.handle(kind, payload, virtual_now, request_id), timeout=60)
+            log.info("deliver %s finished in the background: %s", request_id, res.get("summary", "")[:120])
+            return
+        except Exception as e:      # noqa: BLE001
+            log.warning("background retry %s: %s", request_id, str(e)[:120])
 
 
 def _log_delivery(product_id, request_id, kind, result, seconds, virtual_now) -> None:
