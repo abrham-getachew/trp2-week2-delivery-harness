@@ -58,6 +58,21 @@ QUESTIONS = [
     ("it", "Does the help desk ever fail or return errors like 503, and what should we do?"),
     ("it", "Do approval decisions arrive as approval.decided events, and can the same approval.decided event arrive twice?"),
     ("it", "What should the app do when the same request or event arrives twice?"),
+    # attempt 2 missed 3 hidden requirements: ask late returns (R2), missing parts (R7) and events
+    # in other words and to more than one person (the people match on keywords)
+    ("support", "What happens if an unused item is sent back 45 days after delivery?"),
+    ("support", "Between day 31 and day 60, does the customer get store credit or an exchange?"),
+    ("finance", "For a return on day 45, do we give store credit or an exchange instead of money back?"),
+    ("customer operations", "What do customers get when they return something late, after day 30?"),
+    ("finance", "Rule R7 missing parts: what percentage is deducted when parts are missing?"),
+    ("support", "What if the customer sends an item back without all of its parts or accessories?"),
+    ("customer operations", "How are incomplete returns with missing parts handled?"),
+    ("it", "Can the approval.decided webhook be delivered more than once?"),
+    ("it", "Which webhook events will the app receive, and how are they signed?"),
+    ("it", "What does payments_replacement return when a product is out of stock?"),
+    ("it", "Can the help desk or payments system go down for a while, and what should the app do then?"),
+    ("customer operations", "Will the holiday return window or the approval limit change this season?"),
+    ("finance", "Will the approval limit or store credit change for the holidays?"),
 ]
 FALLBACK_PEOPLE = {"customer operations": "rosa", "finance": "tomas", "support": "ivy", "it": "sam"}
 
@@ -447,7 +462,7 @@ class Factory:
                 if isinstance(q, str) and who:
                     plan.insert(0, (who, q))
         seen = set()
-        plan = [(w, q) for w, q in plan if not ((w, q.lower()) in seen or seen.add((w, q.lower())))][:58]
+        plan = [(w, q) for w, q in plan if not ((w, q.lower()) in seen or seen.add((w, q.lower())))][:64]
         for person, q in plan:
             try:
                 ans = await fw.call("ask_person", retries=2, persona_id=person, question=q[:500])

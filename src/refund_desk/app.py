@@ -355,12 +355,13 @@ class RefundDesk:
             for lid in d.line_ids:
                 r = await self.world.call("payments_replacement", order_id=order.order_id, line_id=lid,
                                           idempotency_key=f"{ticket_id}:replacement:{lid}")
-                if "out of stock" in str(r).lower() or (isinstance(r, dict) and r.get("out_of_stock")):
+                if _out_of_stock(r):
+                    log.info("replacement for %s/%s is out of stock: %s", order.order_id, lid, str(r)[:200])
                     return False
             await self._label(ticket_id, order, d.line_ids, free=True)
             return True
         except WorldError as e:
-            if "stock" in str(e).lower():
+            if _out_of_stock(str(e)):
                 return False
             raise
 
@@ -504,7 +505,7 @@ class RefundDesk:
                                           idempotency_key=f"{key_base}:{l.line_id}")
                 left -= part
             await self._label(ticket_id, order, [l.line_id for l in lines], free=free_label)
-        except Exception:
+        except BaseException:   # also a cancel (deadline): never leave "paid" marked when it was not
             # let a retry try again; the world's idempotency keys still stop a double payment
             self.store.put("paid_failed", key_base, {"amount_cents": amount_cents})
             self.store._db.execute("DELETE FROM kv WHERE ns='paid' AND k=?", (key_base,))
@@ -549,6 +550,23 @@ def _identified(order: Order, raw: dict, text: str, sender, cust) -> bool:
     if cust and order.customer and str(cust) == str(order.customer):
         return True
     return False
+
+
+def _out_of_stock(r) -> bool:
+    """payments_replacement answers out_of_stock when none is left (status, error code, flag or text)."""
+    if isinstance(r, dict):
+        for k in ("out_of_stock", "outOfStock"):
+            if r.get(k) is True:
+                return True
+        for k in ("in_stock", "available", "inStock"):
+            if k in r and r.get(k) is False:
+                return True
+        for k in ("stock", "quantity_available", "available_qty"):
+            if k in r and isinstance(r.get(k), (int, float)) and not isinstance(r.get(k), bool) and r.get(k) <= 0:
+                return True
+    t = str(r).lower().replace("_", " ").replace("-", " ")
+    return any(w in t for w in ("out of stock", "outofstock", "no stock", "not in stock", "none left",
+                                "sold out", "backorder", "no replacement available"))
 
 
 def _h(text: str) -> str:

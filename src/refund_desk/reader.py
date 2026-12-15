@@ -77,7 +77,8 @@ async def _read_with_model(text: str, base: str, key: str, model: str) -> dict:
         out[k] = bool(out.get(k)) or rules[k]
     # if either reader sees damage or a defect, treat it as our error (R3/R5): replacement first, never a plain refund
     if out.get("reason") not in ("defective", "damaged_on_arrival", "wrong_item") and \
-            rules["reason"] in ("defective", "damaged_on_arrival", "wrong_item"):
+            rules["reason"] in ("defective", "damaged_on_arrival", "wrong_item") and \
+            not re.search(CHANGED_MIND, text.lower()):
         out["reason"] = rules["reason"]
     out.setdefault("order_number", rules["order_number"])
     out.setdefault("email", rules["email"])
@@ -88,20 +89,37 @@ SAFETY = r"\b(burn(ed|t)?|injur|hurt|fire|flare[sd]? up|caught fire|explod|smoke
 LEGAL = r"\b(lawyer|attorney|sue|suing|lawsuit|legal action|court|small claims)"
 
 
+DAMAGE = (r"broken|broke|damaged|defective|faulty|wrong|cracked|crack|scratched|dented|torn|ripped|bent|leaking|leaks"
+          r"|shattered|split|frayed|snapped")
+CHANGED_MIND = r"changed my mind|change of mind|don.t need it|do not need it|no longer need|didn.t like|don.t like|doesn.t fit|too (big|small)|not for me"
+
+
+def _strip_negated_damage(t: str) -> str:
+    """Remove damage words that are denied ("nothing is broken", "not damaged", "the box was dented but the
+    item is fine"), so they are not read as a defect."""
+    t = re.sub(r"\b(nothing|not|never|no|isn.t|wasn.t|aren.t|weren.t|without)\b(\s+\w+){0,3}?\s+(" + DAMAGE + r")\b", " ", t)
+    t = re.sub(r"\b(box|packaging|package|parcel|outer carton|carton)\b[^.!?]{0,40}?\b(" + DAMAGE + r"|crushed)\b"
+               r"[^.!?]{0,40}?\b(but|though|however)\b[^.!?]{0,60}?\b(fine|ok|okay|perfect|intact|undamaged)\b", " ", t)
+    return t
+
+
 def read_with_rules(text: str) -> dict:
     t = text.lower()
     m_order = re.search(r"\b(?:order\s*(?:number|no\.?|#)?\s*[:#]?\s*)([A-Z]{0,4}-?\d{3,})", text, re.I)
     m_email = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text)
     reason = "changed_mind"
+    t_full = t
+    t = _strip_negated_damage(t)
     if re.search(r"wrong (item|size sent|product)|sent me the wrong|not what i ordered", t):
         reason = "wrong_item"
     elif re.search(r"arrived (cracked|broken|damaged|bent|torn|dented|smashed)|(cracked|broken|bent|damaged) (on|when it) arriv"
                    r"|damaged (in|on|during) (arrival|delivery|shipping|transit)|broken when|in pieces when", t):
         reason = "damaged_on_arrival"
     elif re.search(r"defect|broke|broken|stopped working|leak|faulty|torn|tear|ripped|\bhole\b|holes|came apart|fell apart"
-                   r"|split|doesn.t work|does not work|won.t (turn on|work|charge)|failed|zipper|seam|delaminat|frayed|snapped"
+                   r"|split|doesn.t work|does not work|isn.t working|is not working|won.t (turn on|work|charge)|no longer works|stopped|failed|zipper|seam|delaminat|frayed|snapped"
                    r"|cracked|crack|dented|shattered|scratched|damaged|bent|dead on arrival|\bdoa\b|not working", t):
         reason = "defective"
+    t = t_full
     wants = "refund"
     if re.search(r"store credit|credit is fine", t):
         wants = "credit"

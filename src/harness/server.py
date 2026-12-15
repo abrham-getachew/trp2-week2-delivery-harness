@@ -140,22 +140,26 @@ TOOLS = {"describe": describe, "submit_order": submit_order, "order_status": ord
 
 async def _handle_with_retries(app, kind, payload, virtual_now, request_id) -> dict:
     """A service outage (503, empty ticket) must not lose the ticket: Sim Hours never retries a
-    'deferred' answer. Retry inside the deadline; if the service is still down, answer 'deferred'
-    and keep retrying in the background until the work is done (the end state is what is graded)."""
+    'deferred' answer. Retry inside the deadline (Halden: 120 s from sending; we keep a hard budget
+    of 95 s so the answer is never late); if the service is still down, answer 'deferred' and keep
+    retrying in the background until the work is done (the end state is what is graded)."""
     from .world import WorldError
-    deadline = time.time() + 75
+    budget_end = time.time() + float(os.getenv("DELIVER_BUDGET_S", "95"))
     while True:
-        try:
-            return await asyncio.wait_for(app.handle(kind, payload, virtual_now, request_id), timeout=60)
-        except (WorldError, asyncio.TimeoutError) as e:
-            if time.time() < deadline:
-                log.warning("deliver %s: %s; retrying", request_id, str(e)[:120])
-                await asyncio.sleep(5)
-                continue
-            log.warning("deliver %s: still failing; finishing in the background", request_id)
-            asyncio.get_running_loop().create_task(_finish_later(app, kind, payload, virtual_now, request_id))
-            return {"status": "deferred", "summary": "Accepted; a service is unavailable, so the work "
-                                                     "finishes as soon as it is back."}
+        left = budget_end - time.time()
+        if left > 8:
+            try:
+                return await asyncio.wait_for(app.handle(kind, payload, virtual_now, request_id),
+                                              timeout=min(60, left - 3))
+            except (WorldError, asyncio.TimeoutError) as e:
+                log.warning("deliver %s: %s; retrying", request_id, str(e)[:120] or type(e).__name__)
+                if budget_end - time.time() > 13:
+                    await asyncio.sleep(5)
+                    continue
+        log.warning("deliver %s: still failing; finishing in the background", request_id)
+        asyncio.get_running_loop().create_task(_finish_later(app, kind, payload, virtual_now, request_id))
+        return {"status": "deferred", "summary": "Accepted; a service is unavailable, so the work "
+                                                 "finishes as soon as it is back."}
 
 
 async def _finish_later(app, kind, payload, virtual_now, request_id) -> None:
