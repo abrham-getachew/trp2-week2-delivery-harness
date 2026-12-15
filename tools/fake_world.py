@@ -74,7 +74,30 @@ def view() -> dict:
 
 @w.tool()
 def ask_person(persona_id: str, question: str) -> str:
-    return f"{persona_id} answers: see the brief."
+    return PEOPLE_ANSWERS.get(persona_id, "I don't know about that.")
+
+
+PEOPLE_ANSWERS = {
+    "rosa": "Success means at least 70% of routine tickets closed without a person, and zero policy breaches. "
+            "R11: hand to a person any injury or safety incident, any legal threat, an open payment dispute, or a "
+            "customer with more than 3 returns in the last 90 days.",
+    "tomas": "R5: when the return is our error (wrong item, damaged on arrival, defective) the label is free and the "
+             "original shipping fee is refunded; otherwise the shipping fee is not refunded and an $8 label fee is "
+             "deducted once per return. R6: a refund or credit never exceeds what was paid for the returned items, "
+             "less anything already refunded. R10: any single refund or credit above $250 waits for approval in "
+             "#refund-approvals; exactly $250 does not. Refunds go to the original payment method. Amounts in cents.",
+    "ivy": "R1: unused items returned within 30 days of delivery (delivery day is day 0) get a full refund. "
+           "R2: unused items on day 31-60 get store credit or an exchange, not a refund; after day 60 no return "
+           "unless R3. R3: defects covered 1 year, worn or not; offer a replacement first, if out of stock or "
+           "declined refund in full. R4: final sale cannot be returned unless defective. R7: missing parts: 15% "
+           "deduction on that item. R8: a gift recipient gets store credit only. R9: need an order number or an "
+           "email matching the order, else ask and do nothing else. R12: kit part refunded at kit price x part list "
+           "price / sum of the kit's list prices. Replies are plain and short, name the clause, sign 'Halden Trail Support'.",
+    "sam": "Test mode only. Idempotency keys on every money call. Approvals go to #refund-approvals with "
+           "teamchat_request_approval; the decision arrives later as an approval.decided delivery and can arrive "
+           "twice. The help desk sometimes returns 503, so retry. Tickets come as ticket.created deliveries with "
+           "payload {ticket_id}; read the ticket with helpdesk_get_ticket.",
+}
 
 
 @w.tool()
@@ -94,7 +117,10 @@ def helpdesk_get_ticket(ticket_id: str) -> dict:
     FLAKY["count"] += 1
     if FLAKY["count"] == 3:
         raise RuntimeError("503 Service Unavailable")
-    return TICKETS[ticket_id]
+    t = dict(TICKETS[ticket_id])
+    text = t.pop("body")
+    # the guide's shape: the customer's message is the TOP-LEVEL text; ticket.text is empty
+    return {"ticket_id": ticket_id, "ticket": {**t, "text": ""}, "text": text, "replies": [], "merged_into": None}
 
 
 @w.tool()
@@ -157,6 +183,8 @@ def payments_label(free: bool, line_id: str, order_id: str, idempotency_key: str
 
 @w.tool()
 def teamchat_request_approval(amount: int, reason: str, channel: str, subject: str, idempotency_key: str) -> dict:
+    if channel.startswith("#"):
+        raise ValueError("channel_unknown")
     act("approval_request", idempotency_key, {"channel": channel, "amount": amount, "subject": subject})
     return {"approval_id": "AP-" + subject}
 
