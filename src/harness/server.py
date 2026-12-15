@@ -25,7 +25,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
-from .factory import Factory, commit_sha
+from .factory import Factory, commit_sha, semver
 from .store import Store
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -107,18 +107,20 @@ async def deliver(product_id: str, request_id: str, kind: str, virtual_now: str 
     started = time.time()
     version = factory.live_version(product_id)   # pinned at arrival: a switch mid-request doesn't move it
     try:
-        app = factory.app_for(product_id, version)
-        if app is None:
+        app = None if (store.get("products", product_id) or {}).get("synthetic") else factory.app_for(product_id, version)
+        if (store.get("products", product_id) or {}).get("synthetic"):
+            res = {"status": "handled", "summary": "Contract check: received (synthetic world, no actions)."}
+        elif app is None:
             res = {"status": "rejected", "summary": f"No live version for {product_id}."}
         else:
             res = await asyncio.wait_for(app.handle(kind, payload or {}, virtual_now, request_id), timeout=100)
-        result = {"request_id": request_id, "status": res["status"], "served_by_version": version or "",
-                  "summary": res["summary"]}
+        result = {"request_id": request_id, "status": res["status"], "served_by_version": semver(version),
+                  "summary": str(res["summary"])[:2000]}
         store.put("deliveries", request_id, result)
     except Exception as e:
         log.exception("deliver %s failed", request_id)
         # not stored: Sim Hours retries once with the same id, and we try again
-        result = {"request_id": request_id, "status": "deferred", "served_by_version": version or "",
+        result = {"request_id": request_id, "status": "deferred", "served_by_version": semver(version),
                   "summary": f"Temporary error, will retry: {str(e)[:200]}"}
     finally:
         _inflight.pop(request_id, None)
@@ -126,6 +128,10 @@ async def deliver(product_id: str, request_id: str, kind: str, virtual_now: str 
         fut.set_result(result)
     _log_delivery(product_id, request_id, kind, result, time.time() - started, virtual_now)
     return result
+
+
+async def webhook(event: dict, run_id: str = "", webhook_id: str = "") -> dict:
+    return await factory.handle_webhook(event, run_id, webhook_id)
 
 
 TOOLS = {"describe": describe, "submit_order": submit_order, "order_status": order_status,
@@ -143,16 +149,18 @@ def _log_delivery(product_id, request_id, kind, result, seconds, virtual_now) ->
 
 # ---------- auth: Standard Webhooks signatures + one answer per webhook-id ----------
 
-def _key() -> bytes:
-    if SECRET.startswith("whsec_"):
-        return base64.b64decode(SECRET[len("whsec_"):])
-    return SECRET.encode()
+def _key(secret: str | None = None) -> bytes:
+    secret = SECRET if secret is None else secret
+    if secret.startswith("whsec_"):
+        return base64.b64decode(secret[len("whsec_"):])
+    return secret.encode()
 
 
-def verify(headers: dict, body: bytes, now: float | None = None) -> bool:
+def verify(headers: dict, body: bytes, now: float | None = None, secret: str | None = None) -> bool:
     """Standard Webhooks: v1 = base64(HMAC-SHA256(key, "<webhook-id>.<webhook-timestamp>.<body>")).
     Also accepts the brief's older X-SimHours-Signature form."""
-    if not SECRET:
+    secret = SECRET if secret is None else secret
+    if not secret:
         return True   # local testing only; always set SIMHOURS_SIGNING_SECRET for real runs
     now = now or time.time()
     wid, wts, wsig = headers.get("webhook-id"), headers.get("webhook-timestamp"), headers.get("webhook-signature")
@@ -163,7 +171,7 @@ def verify(headers: dict, body: bytes, now: float | None = None) -> bool:
             return False
         if abs(now - ts) > MAX_SKEW:
             return False
-        want = base64.b64encode(hmac.new(_key(), f"{wid}.{ts}.".encode() + body, hashlib.sha256).digest()).decode()
+        want = base64.b64encode(hmac.new(_key(secret), f"{wid}.{ts}.".encode() + body, hashlib.sha256).digest()).decode()
         for part in wsig.split():
             version, _, sig = part.partition(",")
             if version == "v1" and hmac.compare_digest(sig, want):
@@ -178,7 +186,7 @@ def verify(headers: dict, body: bytes, now: float | None = None) -> bool:
             return False
         if abs(now - t) > MAX_SKEW:
             return False
-        want = hmac.new(SECRET.encode(), f"{t}.".encode() + body, hashlib.sha256).hexdigest()
+        want = hmac.new(secret.encode(), f"{t}.".encode() + body, hashlib.sha256).hexdigest()
         return hmac.compare_digest(want, parts.get("v1", ""))
     return False
 
@@ -193,7 +201,7 @@ class AuthMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["path"] == "/health":
+        if scope["type"] != "http" or scope["path"] == "/health" or scope["path"].startswith("/webhooks/"):
             return await self.app(scope, receive, send)
         chunks, more = [], True
         while more:
@@ -255,14 +263,30 @@ def build_app():
     async def health(request):
         return JSONResponse({"ok": True, "commit": commit_sha()})
     app.add_route("/health", health)
+
+    async def hook(request):
+        body = await request.body()
+        h = {k.lower(): v for k, v in request.headers.items()}
+        run_id = request.path_params.get("run_id")
+        pid = store.get("runs", str(run_id))
+        world = (store.get("products", pid) or {}).get("world") or {}
+        if not verify(h, body, secret=world.get("webhook_secret") or ""):   # signed with world.webhook_secret
+            return JSONResponse({"error": "invalid signature"}, status_code=401)
+        try:
+            event = json.loads(body)
+        except ValueError:
+            return JSONResponse({"error": "bad json"}, status_code=400)
+        res = await factory.handle_webhook(event, request.path_params.get("run_id"), h.get("webhook-id"))
+        return JSONResponse(res)
+    app.add_route("/webhooks/{run_id}", hook, methods=["POST"])
     return AuthMiddleware(app)
 
 
 def main() -> None:
-    if os.getenv("RELAY_KEY"):
+    if os.getenv("SIMHOURS_RELAY_KEY") or os.getenv("RELAY_KEY"):
         from .relay import run_relay
         log.info("relay mode: connecting out to %s", os.getenv("RELAY_URL", "https://simhours.10academy.org/api/mcp/relay"))
-        asyncio.run(run_relay(TOOLS))
+        asyncio.run(run_relay(TOOLS, factory.handle_webhook))
         return
     port = int(os.getenv("PORT", "8000"))
     log.info("front door on http://0.0.0.0:%s/mcp", port)

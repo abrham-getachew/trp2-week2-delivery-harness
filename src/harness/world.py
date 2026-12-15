@@ -32,13 +32,27 @@ ALIASES = {
     "days": ["days", "window_days", "last_days"],
     "channel": ["channel", "channel_id"],
     "summary": ["summary", "reason", "description", "text"],
+    "output": ["output"],
+    "error": ["error"],
     "idempotency_key": ["idempotency_key"],
-    "item_id": ["item_id", "id", "message_id"],
-    "output": ["output", "result", "reply"],
-    "wait_seconds": ["wait_seconds", "timeout_seconds", "wait", "timeout"],
+    "message_id": ["message_id", "item_id", "id"],
+    "wait_s": ["wait_s", "wait_seconds", "wait"],
+    "text": ["text", "body", "message"],
+    "customer": ["customer", "customer_id", "customer_email"],
+    "query": ["query", "customer", "email"],
     "person_id": ["persona_id", "person_id", "person"],
     "persona_id": ["persona_id", "person_id", "person"],
     "question": ["question", "text"],
+}
+
+
+# Same job, different names in different world versions: the guide's names come first.
+TOOL_ALIASES = {
+    "helpdesk_set_status": ["helpdesk_set_status", "helpdesk_set_ticket_status"],
+    "payments_refund": ["payments_refund", "payments_refund_line"],
+    "payments_credit": ["payments_credit", "payments_credit_line", "payments_issue_credit"],
+    "view": ["view", "world_brief"],
+    "ask_person": ["ask_person", "world_ask"],
 }
 
 
@@ -47,26 +61,76 @@ class WorldError(RuntimeError):
 
 
 class World:
+    """A client for one MCP server (the world, or the Sim Hours relay).
+
+    One long-lived session, owned by its own background task (the MCP client must open and close
+    its connection in the same task). Every other task sends its calls through that one session,
+    so a call costs one round trip instead of a new connection each time.
+    """
+
     def __init__(self, mcp_url: str, token: str):
         self.url = mcp_url
         self.token = token
         self._schemas: dict[str, dict] = {}
+        self._session: ClientSession | None = None
+        self._owner: asyncio.Task | None = None
+        self._ready: asyncio.Event | None = None
+        self._stop: asyncio.Event | None = None
+        self._lock: asyncio.Lock | None = None
+
+    async def _get_session(self) -> ClientSession:
+        if self._session is not None and self._owner is not None and not self._owner.done():
+            return self._session
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            if self._session is not None and self._owner is not None and not self._owner.done():
+                return self._session
+            self._ready, self._stop = asyncio.Event(), asyncio.Event()
+            failure: list[BaseException] = []
+            self._owner = asyncio.create_task(self._own(failure))
+            await self._ready.wait()
+            if failure or self._session is None:
+                raise failure[0] if failure else RuntimeError("could not connect")
+            return self._session
+
+    async def _own(self, failure: list) -> None:
+        try:
+            async with streamablehttp_client(self.url, headers={"Authorization": f"Bearer {self.token}"},
+                                             timeout=30, sse_read_timeout=300) as (read, write, _):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    if not self._schemas:
+                        tools = await session.list_tools()
+                        self._schemas = {t.name: (t.inputSchema or {}) for t in tools.tools}
+                        DATA.mkdir(exist_ok=True)
+                        (DATA / "world_tools.json").write_text(json.dumps(self._schemas, indent=2))
+                    self._session = session
+                    self._ready.set()
+                    await self._stop.wait()
+        except BaseException as e:      # noqa: BLE001 - reported to the waiting caller
+            failure.append(e)
+        finally:
+            self._session = None
+            self._ready.set()
 
     async def _call_once(self, tool: str, args: dict[str, Any]):
-        """One short MCP session per call: safe across asyncio tasks and restarts."""
-        async with streamablehttp_client(self.url, headers={"Authorization": f"Bearer {self.token}"},
-                                         timeout=30) as (read, write, _):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                if not self._schemas:
-                    tools = await session.list_tools()
-                    self._schemas = {t.name: (t.inputSchema or {}) for t in tools.tools}
-                    DATA.mkdir(exist_ok=True)
-                    (DATA / "world_tools.json").write_text(json.dumps(self._schemas, indent=2))
-                return await session.call_tool(tool, self._fit_args(tool, args))
+        session = await self._get_session()
+        try:
+            return await session.call_tool(tool, self._fit_args(tool, args))
+        except Exception:
+            await self.close()          # the connection may be broken: the next try reconnects
+            raise
 
     async def close(self) -> None:
-        return None
+        if self._stop is not None:
+            self._stop.set()
+        if self._owner is not None:
+            try:
+                await asyncio.wait_for(asyncio.shield(self._owner), 5)
+            except Exception:
+                pass
+        self._session, self._owner = None, None
 
     def _fit_args(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
         props = (self._schemas.get(tool) or {}).get("properties")
@@ -86,20 +150,39 @@ class World:
                 out[tname] = self.token
         return out
 
-    async def call(self, tool: str, retries: int = 4, **args) -> Any:
+    def resolve(self, tool: str) -> str:
+        """Pick the name this world uses for a tool (once its tool list is known)."""
+        if not self._schemas or tool in self._schemas:
+            return tool
+        for alt in TOOL_ALIASES.get(tool, []):
+            if alt in self._schemas:
+                return alt
+        for canon, alts in TOOL_ALIASES.items():
+            if tool in alts:
+                for alt in [canon] + alts:
+                    if alt in self._schemas:
+                        return alt
+        return tool
+
+    async def call(self, tool: str, retries: int = 7, **args) -> Any:
         """Call a world tool. Retries on errors like 503 (Sam: the help desk sometimes returns 503)."""
         delay = 0.5
         last: Exception | None = None
         for attempt in range(retries + 1):
             try:
-                res = await self._call_once(tool, args)
+                res = await self._call_once(self.resolve(tool), args)
                 data = _result_data(res)
                 if res.isError:
                     msg = json.dumps(data) if not isinstance(data, str) else data
                     if _retryable(msg) and attempt < retries:
                         raise WorldError(msg)
                     raise WorldError(f"{tool}: {msg}")
-                return data
+                try:
+                    return unwrap(data)
+                except WorldError as e:
+                    if _retryable(str(e)) and attempt < retries:
+                        raise
+                    raise WorldError(f"{tool}: {e}") from None
             except WorldError as e:
                 last = e
                 if not _retryable(str(e)) or attempt == retries:
@@ -115,7 +198,22 @@ class World:
 
 def _retryable(msg: str) -> bool:
     m = msg.lower()
-    return any(s in m for s in ("503", "unavailable", "timeout", "try again", "temporar", "429", "502", "504"))
+    return any(s in m for s in ("503", "unavailable", "timeout", "try again", "temporar", "429", "502", "504",
+                                "service_unavailable", "retry"))
+
+
+def unwrap(data: Any) -> Any:
+    """Sim Hours wraps tool answers: {"ok": bool, "data": {"status", "replayed", "response": {...}, "tool"},
+    "error": ..., "grade": ...}. Return the real answer; raise WorldError when ok is false."""
+    if isinstance(data, dict) and "ok" in data and ("data" in data or "error" in data):
+        if data.get("ok") is False or data.get("error"):
+            err = data.get("error")
+            raise WorldError(json.dumps(err, default=str) if not isinstance(err, str) else err)
+        inner = data.get("data")
+        if isinstance(inner, dict) and "response" in inner:
+            return inner["response"]
+        return inner
+    return data
 
 
 def _result_data(res) -> Any:

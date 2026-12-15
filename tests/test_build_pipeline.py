@@ -68,15 +68,20 @@ class ScriptedLLM:
             return json.loads(json.dumps(CHECKS)), u
         if stage == "plan":
             return {"issues": [{"title": "Rules", "body": "R1 R2"}, {"title": "Handler", "body": ""}]}, u
-        if stage == "implement":
-            self.coder_inputs.append(messages[-1]["content"])
-            self.rounds += 1
-            if self.rounds == 1:
-                return {"files": {"app/main.py": TOY_APP_BUGGY, "app/rules.py": TOY_RULES_BUGGY},
-                        "commit_message": "first try"}, u
-            return {"files": {"app/main.py": TOY_APP_FIXED, "app/rules.py": TOY_RULES_FIXED},
-                    "commit_message": "fix limit and approval"}, u
         raise AssertionError(stage)
+
+    async def chat(self, stage, messages, want_json=False, max_tokens=0):
+        assert stage == "implement"
+        u = Usage(10, 10, 0.0, 1, {"scripted:implement"})
+        self.coder_inputs.append(messages[-1]["content"])
+        self.rounds += 1
+        if self.rounds == 1:
+            return ("COMMIT: first try\n=== FILE: app/main.py ===\n" + TOY_APP_BUGGY +
+                    "\n=== END FILE ===\n=== FILE: app/rules.py ===\n" + TOY_RULES_BUGGY + "\n=== END FILE ===\n"), u
+        # round 2: JSON with a raw newline inside a string (what broke the real run) is still read
+        import json as _j
+        return ('{"files": {"app/main.py": ' + _j.dumps(TOY_APP_FIXED) + ', "app/rules.py": "' +
+                TOY_RULES_FIXED.replace("\n", "\n") + '"}, "commit_message": "fix"}'), u
 
 
 class FakeFactoryWorld:

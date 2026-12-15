@@ -26,16 +26,36 @@ from .world import World, WorldError
 log = logging.getLogger("factory")
 ROOT = Path(".")
 
-# Questions from the brief's "people" table. Asked to the person whose role fits.
+# Discovery for the refund desk: people answer what they are asked, one thing at a time,
+# so we ask one specific question per rule or topic, to the person who owns it.
 QUESTIONS = [
-    ("customer operations", "How do you measure success, and which tickets must always go to a person?"),
-    ("customer operations", "Is there anything about returns that the written request does not say?"),
-    ("finance", "What is the approval limit, and are there any fees on returns?"),
-    ("finance", "How should repeat refunds and amounts already refunded be handled? Where do refunds go?"),
-    ("support", "Please list each return rule we must apply, with its number."),
+    ("customer operations", "How do you measure success for the refund desk?"),
+    ("customer operations", "Which tickets must always go to a person instead of being decided by software (rule R11)?"),
+    ("customer operations", "What should happen when a customer mentions an injury, burn or other safety incident?"),
+    ("customer operations", "What should happen when a customer threatens legal action or has an open payment dispute?"),
+    ("customer operations", "How many returns by one customer in the last 90 days are too many to handle automatically?"),
+    ("customer operations", "Is anything changing soon, such as a seasonal or holiday returns policy?"),
+    ("finance", "What is the refund approval limit (rule R10), and is a refund exactly at the limit approved automatically?"),
+    ("finance", "In which team chat channel are refund approvals requested?"),
+    ("finance", "What are the shipping and return label fee rules (rule R5)?"),
+    ("finance", "What is the cap on a refund or credit, and how are amounts already refunded handled (rule R6)?"),
+    ("finance", "Where do refunds go: the original payment method or store credit?"),
+    ("finance", "Does the approval limit apply to store credit too?"),
+    ("support", "What is the return window for a full refund, and is the delivery day counted as day 0 (rule R1)?"),
+    ("support", "What happens with late returns after the refund window (rule R2)?"),
+    ("support", "How are defective items handled, and for how long (rule R3)?"),
+    ("support", "Can final-sale items be returned (rule R4)?"),
+    ("support", "What happens when an item is returned without all its parts (rule R7)?"),
+    ("support", "What does a gift recipient get when they return a gift (rule R8)?"),
+    ("support", "What do we need to identify a return, and what if the customer gives neither (rule R9)?"),
+    ("support", "How is one part of a kit refunded when only that part is returned (rule R12)?"),
     ("support", "How should replies to customers look, and how should they be signed?"),
-    ("it", "Which systems do we use, how do approvals work, and how should we handle errors and retries?"),
-    ("it", "Can approval decisions or other events arrive twice? Any test-mode rules?"),
+    ("support", "Should a customer wanting a refund for a damaged item be offered a replacement first?"),
+    ("it", "Are we in test mode, and is any real money ever moved?"),
+    ("it", "Do payment calls need idempotency keys?"),
+    ("it", "Does the help desk ever fail or return errors like 503, and what should we do?"),
+    ("it", "How do approval decisions reach the app, and can the same decision arrive twice?"),
+    ("it", "Are there any other events or scheduled jobs the app must handle?"),
 ]
 FALLBACK_PEOPLE = {"customer operations": "rosa", "finance": "tomas", "support": "ivy", "it": "sam"}
 
@@ -55,6 +75,20 @@ def ledger(product: str, stage: str, started: float, outcome: str, **extra) -> N
            "outcome": outcome, "commit": commit_sha(), **extra}
     with open("ledger/ledger.jsonl", "a") as f:
         f.write(json.dumps(row) + "\n")
+
+
+def semver(v: str | None) -> str:
+    """Internal v1, v2, ... -> the release strings Sim Hours expects: 1.0.0, 1.1.0, ..."""
+    if not v:
+        return ""
+    m = re.fullmatch(r"v(\d+)", str(v))
+    return f"1.{int(m.group(1)) - 1}.0" if m else str(v)
+
+
+def is_real_world(world: dict | None) -> bool:
+    """During Check contract the world URL is synthetic: do no background world calls then."""
+    url = str((world or {}).get("mcp_url", ""))
+    return url.startswith("https://") or url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
 
 
 def choose_mode(order: dict) -> str:
@@ -106,7 +140,8 @@ class Factory:
             self.desks[(product_id, version)] = app
             return app
         policy = POLICY_V1 if version == "v1" else policy_v2(int(p.get("year", date.today().year)))
-        app = RefundDesk(version, policy, World(w["mcp_url"], w["app_token"]), self.store, p.get("gateway"))
+        app = RefundDesk(version, policy, World(w["mcp_url"], w["app_token"]), self.store, p.get("gateway"),
+                         old_policy=None if version == "v1" else POLICY_V1, change_at=p.get("change_at"))
         self.desks[(product_id, version)] = app
         return app
 
@@ -115,8 +150,9 @@ class Factory:
     def submit(self, order: dict) -> dict:
         oid = order["order_id"]
         old = self.store.get("orders", oid)
-        if old:   # same order_id twice is one order
-            return {"accepted": True, "product_id": old["product_id"], "message": "Order already received."}
+        if old:   # same order_id twice is one order, and gets exactly the first answer
+            return old.get("answer") or {"accepted": True, "product_id": old["product_id"],
+                                         "message": f"Order {oid} accepted ({old['kind']})."}
         kind = order.get("kind", "new_product")
         if kind == "change":
             product_id = order["product_id"]
@@ -128,14 +164,33 @@ class Factory:
         rec = {"order_id": oid, "kind": kind, "product_id": product_id, "state": "queued", "stage": "queued",
                "note": "", "release": None, "order": order, "mode": mode}
         self.store.put("orders", oid, rec)
+        if order.get("run_id"):
+            self.store.put("runs", str(order["run_id"]), product_id)
+        if not is_real_world(order.get("world")) and not is_real_world(
+                (self.store.get("products", product_id) or {}).get("world")):
+            # Check contract: synthetic world. Answer correctly, make no world calls.
+            p = self.store.get("products", product_id) or {"versions": []}
+            new = f"v{len(p.get('versions', [])) + 1}" if kind == "change" else "v1"
+            p.update(synthetic=True, live=new, versions=sorted(set(p.get("versions", []) + [new])), mode=mode)
+            self.store.put("products", product_id, p)
+            answer = {"accepted": True, "product_id": product_id, "message": f"Order {oid} accepted ({kind})."}
+            rec.update(state="live", stage="live", note="contract check: synthetic world, no world calls",
+                       release=semver(new), answer=answer)
+            self.store.put("orders", oid, rec)
+            return answer
+        answer = {"accepted": True, "product_id": product_id, "message": f"Order {oid} accepted ({kind})."}
+        rec["answer"] = answer
+        self.store.put("orders", oid, rec)
         self.tasks[oid] = asyncio.create_task(self._run(oid))
-        return {"accepted": True, "product_id": product_id, "message": f"Order {oid} accepted ({kind})."}
+        return answer
 
     def status(self, order_id: str) -> dict:
         r = self.store.get("orders", order_id)
         if not r:
             return {"state": "failed", "stage": "", "note": "Unknown order_id.", "release": None}
-        return {"state": r["state"], "stage": r["stage"], "note": r["note"], "release": r["release"]}
+        rel = r.get("release")
+        rel = rel.get("version") if isinstance(rel, dict) else rel
+        return {"state": r["state"], "stage": r["stage"], "note": r["note"], "release": rel or ""}
 
     def _set(self, oid: str, **kw) -> dict:
         r = self.store.get("orders", oid)
@@ -193,7 +248,7 @@ class Factory:
         p = self.store.get("products", pid)
         p.update(live="v1", versions=["v1"])
         self.store.put("products", pid, p)
-        release = {"product_id": pid, "version": "v1", "repo_url": self.repo_url, "commit_sha": commit_sha(),
+        release = {"product_id": pid, "version": semver("v1"), "repo_url": self.repo_url, "commit_sha": commit_sha(),
                    "notes": "Refund desk, returns policy v1 (R1-R12). Decisions in plain code; model only reads messages."}
         await fw.call("mark_build_complete", order_id=oid, release=release)
         ledger(pid, "release", t, "ok", version="v1")
@@ -207,6 +262,8 @@ class Factory:
         world = order.get("world") or p.get("world")
         fw = World(world["mcp_url"], world["factory_token"])
         new = f"v{len(p.get('versions', [])) + 1}"
+        p["change_at"] = order.get("virtual_now") or p.get("change_at")   # tickets opened from now follow it
+        self.store.put("products", pid, p)
 
         t = time.time()
         self._set(oid, state="building", stage="mold")
@@ -231,13 +288,42 @@ class Factory:
         p.update(live=new, versions=p.get("versions", []) + [new])
         self.store.put("products", pid, p)          # switch: new deliveries go to the new version
         sha = commit_sha()
-        await fw.call("report_change_live", order_id=oid, version=new, commit_sha=sha)
-        release = {"product_id": pid, "version": new, "repo_url": self.repo_url, "commit_sha": sha,
+        await fw.call("report_change_live", order_id=oid, version=semver(new), commit_sha=sha)
+        release = {"product_id": pid, "version": semver(new), "repo_url": self.repo_url, "commit_sha": sha,
                    "notes": "Holiday policy: 45 days for Nov 15-Dec 31 deliveries, +10% late credit, approval above $150."}
         ledger(pid, "release", t, "ok", version=new)
         _release_log(pid, release, order.get("run_id"))
         self._set(oid, state="live", stage="live", release=release, note=f"{new} live")
         await fw.close()
+
+    # ---------- webhooks from the world (approval.decided, refund.settled) ----------
+
+    async def handle_webhook(self, event: dict, run_id: str | None = None, webhook_id: str | None = None) -> dict:
+        """Route a world event to the live version of the product of that run. Never act twice on one id."""
+        env = event.get("body") if isinstance(event.get("body"), dict) else event
+        etype = str(env.get("type") or env.get("event") or event.get("type") or "")
+        data = env.get("data") if isinstance(env.get("data"), dict) else env
+        ids = [x for x in (webhook_id, data.get("event_id"), f"{etype}:{data.get('approval_id') or data.get('refund_id')}")
+               if x and not str(x).endswith(":None")]
+        for i in ids:
+            prior = self.store.get("webhooks_done", str(i))
+            if prior:
+                return prior
+        pid = self.store.get("runs", str(run_id)) if run_id else None
+        if not pid:
+            prods = self.store.all("products")
+            pid = next(iter(prods), None) if len(prods) == 1 else None
+            if not pid and prods:
+                pid = list(prods)[-1]
+        app = self.app_for(pid) if pid else None
+        if app is None:
+            res = {"ok": False, "summary": "no live product for this run"}
+        else:
+            r = await app.handle(etype, data, str(env.get("timestamp", "")), str(webhook_id or ""))
+            res = {"ok": True, "summary": r.get("summary", ""), "status": r.get("status")}
+        for i in ids:
+            self.store.put("webhooks_done", str(i), res)
+        return res
 
     # ---------- build mode: a product the harness has never seen ----------
 
@@ -268,6 +354,7 @@ class Factory:
         rel = await b.release("v1", gate)
         await self._go_live(pid, "v1", rel["dir"])
         release = {k: rel[k] for k in ("product_id", "version", "repo_url", "commit_sha")}
+        release["version"] = semver(rel["version"])
         release["notes"] = f"Built by the harness; hidden-check pass rate {gate.get('pass_rate')}."
         await fw.call("mark_build_complete", order_id=oid, release=release)
         _release_log(pid, release, order.get("run_id"))
@@ -301,8 +388,9 @@ class Factory:
         self._set(oid, state="deploying", stage="release")
         rel = await b.release(new, gate)
         await self._go_live(pid, new, rel["dir"])          # blue-green: start beside old, then switch
-        await fw.call("report_change_live", order_id=oid, version=new, commit_sha=rel["commit_sha"])
+        await fw.call("report_change_live", order_id=oid, version=semver(new), commit_sha=rel["commit_sha"])
         release = {k: rel[k] for k in ("product_id", "version", "repo_url", "commit_sha")}
+        release["version"] = semver(new)
         _release_log(pid, release, order.get("run_id"))
         self._set(oid, state="live", stage="live", release=release, note=f"{new} live")
 
@@ -349,8 +437,16 @@ class Factory:
         convo = []
         Path("conversations").mkdir(exist_ok=True)
         path = Path("conversations") / f"{pid}.jsonl"
-        for role, q in QUESTIONS:
-            person = people[role]
+        plan = [(people[role], q) for role, q in QUESTIONS]
+        # the people's own suggested questions (from view) come first
+        for person in (brief.get("people", []) if isinstance(brief, dict) else []):
+            who = person.get("persona_id") or person.get("person_id") or person.get("id")
+            for q in (person.get("suggested_questions") or [])[:4]:
+                if isinstance(q, str) and who:
+                    plan.insert(0, (who, q))
+        seen = set()
+        plan = [(w, q) for w, q in plan if not ((w, q.lower()) in seen or seen.add((w, q.lower())))][:58]
+        for person, q in plan:
             try:
                 ans = await fw.call("ask_person", retries=2, persona_id=person, question=q[:500])
             except WorldError as e:

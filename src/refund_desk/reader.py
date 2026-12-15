@@ -24,8 +24,11 @@ Return ONLY a JSON object with these keys:
   items: list of item names the customer wants to return (may be empty)
   kit_part: string or null (if they return only one part of a kit, its name, e.g. "pan")
   reason: one of "changed_mind", "defective", "damaged_on_arrival", "wrong_item"
-  used: true if the item was used or worn, else false
-  missing_parts: true if they return it without parts it came with
+          ("defective" = it failed in normal use: hole, tear, broke, leaks, stopped working, came apart;
+           "damaged_on_arrival" = it arrived cracked/bent/broken)
+  used: true if the item was used or worn ("never worn", "unused", "tags on", "never used" mean false)
+  missing_parts: true ONLY if they say parts the item came with are missing or lost
+                 (NOT when they return just one part of a kit on purpose)
   wants: one of "refund", "credit", "exchange", "replacement"
   replacement_declined: true if they say they do not want a replacement
   safety_incident: true if anyone was hurt or there was fire, burn, injury or danger
@@ -40,9 +43,11 @@ def _model_cfg(gateway: dict | None) -> tuple[str, str, str] | None:
     gw = gateway or {}
     base = gw.get("openai_base_url") or gw.get("openai") or os.getenv("OPENAI_BASE_URL")
     key = gw.get("api_key") or os.getenv("OPENAI_API_KEY")
-    model = os.getenv("READER_MODEL", "gpt-4o-mini")
     if base and key:
-        return base.rstrip("/"), key, model
+        return base.rstrip("/"), key, os.getenv("READER_MODEL", "gpt-4o-mini")
+    if os.getenv("GEMINI_API_KEY"):          # Google's OpenAI-compatible endpoint
+        return ("https://generativelanguage.googleapis.com/v1beta/openai", os.environ["GEMINI_API_KEY"],
+                os.getenv("READER_MODEL", "gemini-3.5-flash-lite"))
     return None
 
 
@@ -57,7 +62,7 @@ async def read_ticket(text: str, gateway: dict | None = None) -> dict:
 
 
 async def _read_with_model(text: str, base: str, key: str, model: str) -> dict:
-    async with httpx.AsyncClient(timeout=30) as c:
+    async with httpx.AsyncClient(timeout=25) as c:
         r = await c.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json={
             "model": model, "temperature": 0,
             "response_format": {"type": "json_object"},
@@ -86,9 +91,11 @@ def read_with_rules(text: str) -> dict:
     reason = "changed_mind"
     if re.search(r"wrong (item|size sent|product)|sent me the wrong|not what i ordered", t):
         reason = "wrong_item"
-    elif re.search(r"arrived (cracked|broken|damaged)|damaged (in|on) (arrival|delivery|shipping)|broken when", t):
+    elif re.search(r"arrived (cracked|broken|damaged|bent|torn|dented|smashed)|(cracked|broken|bent|damaged) (on|when it) arriv"
+                   r"|damaged (in|on|during) (arrival|delivery|shipping|transit)|broken when|in pieces when", t):
         reason = "damaged_on_arrival"
-    elif re.search(r"defect|broke|stopped working|leak|faulty|torn seam|doesn.t work|failed", t):
+    elif re.search(r"defect|broke|stopped working|leak|faulty|torn|tear|ripped|\bhole\b|holes|came apart|fell apart"
+                   r"|split|doesn.t work|does not work|failed|zipper (broke|failed|stuck)|seam|delaminat|frayed|snapped", t):
         reason = "defective"
     wants = "refund"
     if re.search(r"store credit|credit is fine", t):
@@ -97,15 +104,18 @@ def read_with_rules(text: str) -> dict:
         wants = "exchange"
     elif re.search(r"replace", t) and "don't want a replacement" not in t:
         wants = "replacement"
-    m_part = re.search(r"only (?:the |return )?(?:unused )?(\w+)", t) if "kit" in t else None
+    m_part = (re.search(r"only (?:the |return )?(?:unused )?(\w+)", t)
+              or re.search(r"(?:sending back|returning|return) the (\w+) from the (?:\w+ )?kit", t)) if "kit" in t else None
     return {
         "order_number": m_order.group(1) if m_order else None,
         "email": m_email.group(0) if m_email else None,
         "items": [],
         "kit_part": m_part.group(1) if m_part else None,
         "reason": reason,
-        "used": bool(re.search(r"\b(worn|used it|wore|been using)\b", t)) and "unworn" not in t and "unused" not in t,
-        "missing_parts": bool(re.search(r"without the|missing (the|a|some)|lost the|no longer have the", t)),
+        "used": bool(re.search(r"\b(worn|used it|wore|been using|washed)\b", t))
+                and not re.search(r"unworn|unused|never (been )?(worn|used)|not (been )?(worn|used)|tags (still )?on"
+                                  r"|still (in|boxed|in its|in the)|brand new|haven.t (worn|used)|didn.t (wear|use)", t),
+        "missing_parts": bool(re.search(r"without the|missing (the|a|some)|lost the|no longer have the", t)) and "kit" not in t,
         "wants": wants,
         "replacement_declined": bool(re.search(r"(don.t|do not|no) (want )?(a )?replacement|just (want )?(my )?money", t)),
         "safety_incident": bool(re.search(SAFETY, t)),
@@ -115,6 +125,8 @@ def read_with_rules(text: str) -> dict:
 
 
 def to_facts(raw: dict, line_ids: list[str]) -> TicketFacts:
+    if raw.get("kit_part"):
+        raw = {**raw, "missing_parts": False}     # returning one part of a kit is R12, not an incomplete return (R7)
     reason = raw.get("reason") if raw.get("reason") in {"changed_mind", "defective", "damaged_on_arrival", "wrong_item"} else "changed_mind"
     wants = raw.get("wants") if raw.get("wants") in {"refund", "credit", "exchange", "replacement"} else "refund"
     return TicketFacts(

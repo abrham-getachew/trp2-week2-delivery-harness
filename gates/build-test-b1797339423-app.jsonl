@@ -1,0 +1,1 @@
+{"time": "2026-12-15T13:10:16.690377Z", "passed": false, "error": "app does not load: ModuleNotFoundError: No module named 'app'", "results": [], "pass_rate": 0.0, "rules_failed": ["LOAD"], "commit": "a7f23fb58704e95985848c9681f8b47db9461d49", "round": 1, "version": "v1", "min_pass": 0.85}

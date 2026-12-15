@@ -22,7 +22,7 @@ from .reader import read_ticket, to_facts
 
 log = logging.getLogger("desk")
 SIGN = "Halden Trail Support"
-APPROVAL_CHANNEL = os.getenv("APPROVAL_CHANNEL", "#refund-approvals")
+APPROVAL_CHANNEL = os.getenv("APPROVAL_CHANNEL", "refund-approvals")   # without '#': '#...' is channel_unknown
 SHOP_TZ = ZoneInfo(os.getenv("SHOP_TZ", "America/New_York"))   # "the shop runs on US Eastern time"
 
 RULE_TEXT = {
@@ -68,6 +68,38 @@ def _date(v: Any) -> date:
     return dt.astimezone(SHOP_TZ).date()
 
 
+def _find_date(o, depth: int = 0):
+    """The delivery date, whatever the field is called: any key containing 'deliver'
+    (delivered_at, delivery_date, delivered_on, delivery: {date: ...}), in the order or its lines."""
+    if depth > 3 or not isinstance(o, dict):
+        return None
+    for k, v in o.items():
+        lk = str(k).lower()
+        if "deliver" in lk and v not in (None, "", "None"):
+            if isinstance(v, dict):
+                for kk in ("date", "at", "on", "delivered_at", "value"):
+                    if v.get(kk):
+                        return v[kk]
+            elif isinstance(v, (str, int, float)) and _looks_like_date(v):
+                return v
+    for k, v in o.items():
+        if isinstance(v, dict):
+            d = _find_date(v, depth + 1)
+            if d:
+                return d
+        elif isinstance(v, list):
+            for item in v:
+                d = _find_date(item, depth + 1)
+                if d:
+                    return d
+    return None
+
+
+def _looks_like_date(v) -> bool:
+    s = str(v)
+    return len(s) >= 8 and s[:4].isdigit() and "-" in s[:8]
+
+
 def _get(d: dict, *keys, default=None):
     for k in keys:
         if isinstance(d, dict) and d.get(k) is not None:
@@ -77,9 +109,12 @@ def _get(d: dict, *keys, default=None):
 
 class RefundDesk:
     def __init__(self, version: str, policy: PolicyConfig, world: World, store: Store,
-                 gateway: dict | None = None):
+                 gateway: dict | None = None, old_policy: PolicyConfig | None = None,
+                 change_at: str | None = None):
         self.version = version
         self.policy = policy
+        self.old_policy = old_policy      # the policy before the change order
+        self.change_at = change_at        # virtual time the change order arrived
         self.world = world
         self.store = store
         self.gateway = gateway
@@ -91,12 +126,44 @@ class RefundDesk:
 
     async def handle(self, kind: str, payload: dict, virtual_now: str, request_id: str) -> dict:
         if kind == "ticket.created":
-            return await self.on_ticket(payload, virtual_now)
-        if kind == "approval.decided":
+            try:
+                return await self.on_ticket(payload, virtual_now)
+            except WorldError:
+                raise                     # a service error: let the retry try again
+            except Exception as e:        # a case the code cannot decide: safe, no money moves
+                log.exception("ticket could not be decided; handing to a person")
+                tid = str(_get(payload.get("ticket") or payload, "ticket_id", "id") or "")
+                try:
+                    await self._note(tid, f"The refund desk could not decide this ticket automatically "
+                                          f"({type(e).__name__}). Please review. No money was moved.")
+                    await self._status(tid, "with_person")
+                except Exception:
+                    pass
+                result = _res("handled", f"Handed to a person: could not decide automatically ({type(e).__name__}).")
+                self.store.put("ticket_results", tid, result)
+                return result
+        if kind in ("approval.decided", "teamchat.decided"):
             return await self.on_approval(payload)
+        if kind in ("refund.settled", "payments.settled"):
+            return {"status": "handled", "summary": "Refund settled; nothing to do."}
         if kind.startswith("schedule."):
             return {"status": "handled", "summary": f"No scheduled job '{kind}' for the refund desk."}
         return {"status": "rejected", "summary": f"Unknown delivery kind {kind}."}
+
+    def policy_for(self, opened) -> PolicyConfig:
+        """Tickets opened before the change keep the old policy (also when re-sent later)."""
+        if not self.old_policy or not self.change_at or not opened:
+            return self.policy
+        try:
+            t = datetime.fromisoformat(str(opened).replace("Z", "+00:00"))
+            c = datetime.fromisoformat(str(self.change_at).replace("Z", "+00:00"))
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=SHOP_TZ)
+            if c.tzinfo is None:
+                c = c.replace(tzinfo=SHOP_TZ)
+            return self.policy if t >= c else self.old_policy
+        except Exception:
+            return self.policy
 
     # ---------- tickets ----------
 
@@ -110,10 +177,16 @@ class RefundDesk:
             try:
                 full = await self.world.call("helpdesk_get_ticket", ticket_id=ticket_id)
                 if isinstance(full, dict):
-                    ticket = {**ticket, **(full.get("ticket") or full)}
+                    inner = full.get("ticket") if isinstance(full.get("ticket"), dict) else {}
+                    # the customer's message is the TOP-LEVEL "text" (ticket.text is often empty)
+                    ticket = {**ticket, **inner, **{k: v for k, v in full.items() if k != "ticket" and v}}
             except WorldError as e:
                 log.warning("get_ticket failed: %s", e)
+        if payload.get("order_id") and not _get(ticket, "order_id"):
+            ticket["order_id"] = payload["order_id"]
         text = " ".join(str(_get(ticket, k, default="")) for k in ("subject", "body", "text", "message", "description"))
+        if not text.strip():
+            raise WorldError("helpdesk returned no ticket text (service_unavailable?); retry")
         sender = _get(ticket, "customer_email", "email", "from", "requester_email")
         if isinstance(sender, dict):
             sender = _get(sender, "email")
@@ -125,6 +198,10 @@ class RefundDesk:
 
         raw = await read_ticket(text, self.gateway)
         order = await self._find_order(raw, sender, ticket)
+        if order and not _identified(order, raw, text, sender, cust):
+            log.info("ticket %s: order %s known to the system but the customer did not identify it (R9)",
+                     ticket_id, order.order_id)
+            order = None
         email = (order.email if order else None) or sender
         customer = str(cust or (order.customer if order else "") or email or "")
         returns = await self._returns_90d(str(cust or (order.customer if order else "") or email or ""), order) if order else 0
@@ -136,13 +213,15 @@ class RefundDesk:
         line_ids = self._match_lines(order, raw) if order else []
         facts = to_facts(raw, line_ids)
 
-        d = decide(order, facts, today, returns, self.policy)
+        policy = self.policy_for(_get(ticket, "created_at", default=None) or virtual_now)
+        d = decide(order, facts, today, returns, policy)
         # replacement first; if out of stock, refund in full instead (R3)
         if d.action == "offer_replacement":
             ok = await self._try_replacement(ticket_id, order, d)
             if not ok:
                 facts.replacement_declined = True
-                d = decide(order, facts, today, returns, self.policy)
+                policy = self.policy_for(_get(ticket, "created_at", default=None) or virtual_now)
+        d = decide(order, facts, today, returns, policy)
         self.store.put("decisions", ticket_id, {"version": self.version, "action": d.action,
                                                "amount_cents": d.amount_cents, "rules": d.rules})
         result = await self._act(ticket_id, order, d, email)
@@ -150,13 +229,16 @@ class RefundDesk:
         return result
 
     async def _find_order(self, raw: dict, sender: str | None, ticket: dict) -> Order | None:
-        number = raw.get("order_number") or _get(ticket, "order_id", "order_number")
+        number = _get(ticket, "order_id", "order_number") or raw.get("order_number")
         emails = {e.lower() for e in (sender, raw.get("email")) if e}
         if number:
             try:
                 o = await self.world.call("payments_get_order", order_id=str(number))
                 if isinstance(o, dict) and not o.get("error"):
-                    return self._to_order(o)
+                    order = self._to_order(o)
+                    if order.order_id in ("", "None"):
+                        order.order_id = str(number)        # the id we asked for
+                    return order
             except WorldError as e:
                 log.info("order %s not found: %s", number, e)
         for em in emails:
@@ -177,12 +259,15 @@ class RefundDesk:
                 if not isinstance(full, dict):
                     continue
                 o = self._to_order(full)
+                if o.order_id in ("", "None"):
+                    o.order_id = str(oid)
                 if o.email.lower() in emails or not o.email:      # R9: email must match the order
                     return o
         return None
 
     def _to_order(self, o: dict) -> Order:
-        o = o.get("order", o)
+        o = o.get("order", o) if isinstance(o.get("order"), dict) else o
+        _save_sample(o)
         lines = []
         shipping_line, shipping_fee = None, _cents(_get(o, "shipping_fee", default=0))
         ship = o.get("shipping") or o.get("shipping_line")
@@ -191,7 +276,10 @@ class RefundDesk:
             shipping_fee = _cents(_get(ship, "price_paid", "amount", "fee", "price", default=0)) or shipping_fee
         elif ship is not None and not shipping_fee:
             shipping_fee = _cents(ship)
-        for i, l in enumerate(_get(o, "lines", "items", default=[]) or []):
+        raw_lines = _get(o, "lines", "items", default=[]) or []
+        if isinstance(raw_lines, dict):          # {"L1": {...}, "L2": {...}}
+            raw_lines = [{"line_id": k, **v} if isinstance(v, dict) else {"line_id": k} for k, v in raw_lines.items()]
+        for i, l in enumerate(raw_lines):
             if str(_get(l, "kind", "type", default="")).lower() == "shipping":
                 shipping_line = str(_get(l, "line_id", "id"))
                 shipping_fee = _cents(_get(l, "price_paid", "paid", "price", "amount"))
@@ -214,14 +302,16 @@ class RefundDesk:
                 kit_parts=parts,
             ))
         return Order(
-            order_id=str(_get(o, "order_id", "id")),
-            email=str(_get(o, "customer_email", "email", default="")),
-            delivered=_date(_get(o, "delivered_at", "delivery_date", "delivered_on")),
+            order_id=str(_get(o, "order_id", "id", "order", "number", "order_number", default="")),
+            email=str(_get(o, "customer_email", "email", default="") or
+                      (_get(o["customer"], "email", default="") if isinstance(o.get("customer"), dict) else "")),
+            delivered=_date(_find_date(o)),
             shipping_fee_cents=shipping_fee,
             gift=bool(_get(o, "gift", "is_gift", "gift_flag", default=False)),
             open_dispute=bool(_get(o, "open_dispute", "dispute_open", "dispute", default=False)),
             lines=lines,
-            customer=str(_get(o, "customer_id", "customer", default="") or ""),
+            customer=str((_get(o["customer"], "customer_id", "id", default="") if isinstance(o.get("customer"), dict)
+                          else _get(o, "customer_id", "customer", default="")) or ""),
             shipping_line_id=str(shipping_line) if shipping_line else None,
         )
 
@@ -336,7 +426,10 @@ class RefundDesk:
         return _res("handled", f"{d.action} {d.amount} ({'/'.join(d.rules)}).")
 
     async def on_approval(self, payload: dict) -> dict:
-        ap = payload.get("approval") if isinstance(payload.get("approval"), dict) else payload
+        ap = payload
+        for k in ("data", "approval"):
+            if isinstance(ap.get(k), dict):
+                ap = ap[k]
         approval_id = str(_get(ap, "approval_id", "id", default=""))
         decision = str(_get(ap, "decision", "status", "outcome", "result", default="")).lower()
         p = self.store.get("pending", approval_id)
@@ -383,7 +476,7 @@ class RefundDesk:
             left = amount_cents
             if free_label and order.shipping_line_id and order.shipping_fee_cents and action == "refund":
                 ship = min(order.shipping_fee_cents, left)
-                await self.world.call("payments_refund_line", order_id=order.order_id,
+                await self.world.call("payments_refund", order_id=order.order_id,
                                       line_id=order.shipping_line_id, amount=ship,
                                       reason=f"R5 shipping refund, ticket {ticket_id}",
                                       idempotency_key=f"{key_base}:{order.shipping_line_id}")
@@ -397,12 +490,12 @@ class RefundDesk:
                 if part <= 0:
                     continue
                 if action == "credit":
-                    await self.world.call("payments_credit_line", order_id=order.order_id, line_id=l.line_id,
+                    await self.world.call("payments_credit", order_id=order.order_id, line_id=l.line_id,
                                           customer=customer, amount=part,
                                           reason=f"store credit, ticket {ticket_id}",
                                           idempotency_key=f"{key_base}:{l.line_id}")
                 else:
-                    await self.world.call("payments_refund_line", order_id=order.order_id, line_id=l.line_id,
+                    await self.world.call("payments_refund", order_id=order.order_id, line_id=l.line_id,
                                           amount=part, reason=f"return, ticket {ticket_id}",
                                           idempotency_key=f"{key_base}:{l.line_id}")
                 left -= part
@@ -422,8 +515,36 @@ class RefundDesk:
                               idempotency_key=f"{ticket_id}:note:{_h(text)}")
 
     async def _status(self, ticket_id: str, status: str) -> None:
-        await self.world.call("helpdesk_set_ticket_status", ticket_id=ticket_id, status=status,
+        await self.world.call("helpdesk_set_status", ticket_id=ticket_id, status=status,
                               idempotency_key=f"{ticket_id}:status:{status}")
+
+
+def _save_sample(o: dict) -> None:
+    """Keep the first raw orders we see, to check field names after a run."""
+    try:
+        from pathlib import Path
+        import json as _json
+        d = Path("data/orders_seen")
+        d.mkdir(parents=True, exist_ok=True)
+        if len(list(d.glob("*.json"))) < 15:
+            name = str(o.get("order_id") or o.get("id") or len(list(d.glob("*.json"))))
+            (d / f"{name}.json").write_text(_json.dumps(o, indent=2, default=str))
+    except Exception:
+        pass
+
+
+def _identified(order: Order, raw: dict, text: str, sender, cust) -> bool:
+    """R9: the customer gave the order number, or wrote from (or gave) an email matching the order."""
+    oid = str(order.order_id).lower()
+    said = str(raw.get("order_number") or "").lower().lstrip("#")
+    if oid and (oid in (text or "").lower() or (said and (said == oid or said in oid or oid.endswith(said)))):
+        return True
+    emails = {str(e).lower() for e in (sender, raw.get("email")) if e}
+    if order.email and order.email.lower() in emails:
+        return True
+    if cust and order.customer and str(cust) == str(order.customer):
+        return True
+    return False
 
 
 def _h(text: str) -> str:

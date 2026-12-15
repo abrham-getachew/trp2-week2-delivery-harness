@@ -46,7 +46,7 @@ python run.py
 
 Two ways for Sim Hours to reach it (choose one when you register the endpoint in **My agents → Endpoints**):
 
-- **Relay (easiest, no tunnel):** put `RELAY_KEY=...` in `.env`, then `python run.py`. The harness connects out to Sim Hours.
+- **Relay (easiest, no tunnel):** put `SIMHOURS_RELAY_KEY=swrelay.v1...` in `.env`, then `python run.py`. The harness connects out to Sim Hours (`src/harness/relay.py`: inbox_next → ack → call/health/webhook/probe → reply).
 - **HTTPS:** put `SIMHOURS_SIGNING_SECRET=whsec_...` in `.env`, run `python run.py`, and make it public (second terminal):
 
 ```
@@ -55,7 +55,10 @@ cloudflared tunnel --url http://localhost:8000
 
 Register `https://<your-tunnel>.trycloudflare.com/mcp` in Sim Hours.
 
-## Local end-to-end test (no Sim Hours needed)
+## Local end-to-end tests (no Sim Hours needed)
+
+- Relay: `python tools/fake_world.py`, `python tools/fake_relay.py`, then `$env:SIMHOURS_RELAY_KEY="k"; $env:RELAY_URL="http://127.0.0.1:9100/mcp"; python run.py`.
+- HTTPS:
 
 Three terminals: `python tools/fake_world.py`, then `set SIMHOURS_SECRET=test-secret` + `python run.py`,
 then `set SIMHOURS_SECRET=test-secret` + `python tools/drive.py`.

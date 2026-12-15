@@ -207,7 +207,7 @@ class Builder:
                                                     "client": self.order.get("client_name"),
                                                     "people": people, "tools": sorted(tools)}, default=str)}])
         used.add(u)
-        for q in _questions(plan)[:24]:
+        for q in _questions(plan)[:34]:
             convo.append(await self._ask(q["person"], q["question"]))
 
         # round 2: follow-ups on gaps
@@ -303,7 +303,19 @@ class Builder:
         for rnd in range(1 + MAX_FIX_ROUNDS):
             issue = issues[min(rnd, len(issues) - 1)] if rnd < len(issues) else issues[0]
             t = time.time()
-            files, msg, u = await self._code(mold, issues, feedback)
+            try:
+                files, msg, u = await self._code(mold, issues, feedback)
+            except Exception as e:                   # a bad answer costs one round, not the build
+                log.warning("coder round %d failed: %s", rnd + 1, e)
+                ledger_row(self.pid, "implement", t, "error", None, version=version, round=rnd + 1,
+                           error=str(e)[:200])
+                feedback = (f"Your previous answer could not be used ({str(e)[:150]}). Send every file "
+                            "between === FILE: path === and === END FILE === markers.")
+                continue
+            if not files:
+                feedback = "Your previous answer had no files. Use the === FILE: path === format."
+                ledger_row(self.pid, "implement", t, "no-files", u, version=version, round=rnd + 1)
+                continue
             for rel, content in files.items():
                 if rel.startswith("app/") and rel.endswith(".py"):
                     self.repo.write(rel, content)
@@ -333,11 +345,9 @@ class Builder:
                     "mold": mold, "issues": issues, "tools": _short_schemas(self.fw._schemas),
                     "current_files": self.repo.files(),
                     "failures_from_hidden_checks": feedback or None}, default=str)[:150000]}]
-        data, u = await self.llm.chat_json("implement", msgs, max_tokens=16000)
-        files = data.get("files", {}) if isinstance(data, dict) else {}
-        if isinstance(files, list):
-            files = {f["path"]: f["content"] for f in files if isinstance(f, dict) and "path" in f}
-        return files, str(data.get("commit_message", "Implement mold")), u
+        text, u = await self.llm.chat("implement", msgs, want_json=False, max_tokens=24000)
+        files, message = parse_files(text)
+        return files, message, u
 
     # ---- release ----
     async def release(self, version: str, gate: dict) -> dict:
@@ -382,7 +392,8 @@ def _people(view) -> list[dict]:
         if isinstance(p, dict):
             out.append({"id": p.get("persona_id") or p.get("person_id") or p.get("id"),
                         "name": p.get("name"), "role": p.get("role") or p.get("title"),
-                        "about": p.get("ask_about") or p.get("about") or p.get("description")})
+                        "about": p.get("ask_about") or p.get("about") or p.get("description"),
+                        "suggested_questions": p.get("suggested_questions") or []})
     return out
 
 
@@ -426,8 +437,9 @@ def mold_markdown(m: dict) -> str:
 # ---------------- prompts ----------------
 
 DISCOVER_PROMPT = """You are the discovery lead of a software delivery team. A client asked for an app.
-You may ask the client's people questions (they answer only what they are asked, like real people).
-Plan the first round: for EACH person, 3-5 specific questions about what they own: rules and their exact
+You may ask the client's people questions. They answer ONLY what they are asked, one thing per question,
+and vague questions get vague answers. So ask ONE specific topic per question, naming it.
+Include each person's suggested_questions first. Then plan: for EACH person, 6-8 specific questions about what they own: rules and their exact
 numbers (limits, windows, fees, rounding), exceptions, what must go to a person, approvals, which systems
 and tools, error handling and retries, duplicate events, scheduled jobs, reply style, how success is measured.
 Ask one thing per question. Return JSON: {"questions": [{"person": "<person id>", "question": "..."}]}"""
@@ -478,4 +490,35 @@ Put the rules in a pure module (app/rules.py) and the delivery handling in app/m
 Handle every delivery kind in the mold; unknown kinds return {"status": "rejected", ...}.
 Name the rule ids in every summary and customer reply. Read tool results defensively (keys may vary).
 If failures from hidden checks are given, fix the causes; you cannot see the checks.
-Return JSON: {"files": {"app/main.py": "...", "app/rules.py": "...", ...}, "commit_message": "..."}"""
+Answer in EXACTLY this format, nothing else (no markdown fences):
+COMMIT: <one-line commit message>
+=== FILE: app/rules.py ===
+<the whole file>
+=== END FILE ===
+=== FILE: app/main.py ===
+<the whole file>
+=== END FILE ==="""
+
+
+def parse_files(text: str) -> tuple[dict, str]:
+    """Files between === FILE: path === / === END FILE === markers (JSON accepted as a fallback)."""
+    files = {}
+    for m in re.finditer(r"===\s*FILE:\s*(\S+)\s*===\s*\n(.*?)\n\s*===\s*END FILE\s*===", text, re.S):
+        body = m.group(2)
+        body = re.sub(r"^```[a-zA-Z]*\n", "", body)
+        body = re.sub(r"\n```\s*$", "", body)
+        files[m.group(1).strip()] = body.rstrip() + "\n"
+    cm = re.search(r"COMMIT:\s*(.+)", text)
+    message = cm.group(1).strip() if cm else "Implement mold"
+    if not files:
+        try:
+            from .llm import parse_json
+            data = parse_json(text)
+            f = data.get("files", {}) if isinstance(data, dict) else {}
+            if isinstance(f, list):
+                f = {x["path"]: x["content"] for x in f if isinstance(x, dict) and "path" in x}
+            files = f
+            message = str(data.get("commit_message", message))
+        except Exception:
+            files = {}
+    return files, message

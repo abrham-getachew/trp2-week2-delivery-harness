@@ -95,3 +95,18 @@ def test_already_refunded_cap():
     o = order(0, date(2026, 12, 6), lines=[Line("L1", "x", 10000, already_refunded_cents=9500)])
     d = decide(o, TicketFacts(), TODAY, 0)
     assert d.action == "decline" and "R6" in d.rules   # $5 left minus $8 label = nothing to pay
+
+
+def test_policy_by_ticket_time():
+    """Tickets opened before the change keep the old policy, even when re-sent after it."""
+    from refund_desk.app import RefundDesk
+    d = RefundDesk("v2", V2, None, None, old_policy=POLICY_V1, change_at="2026-12-15T15:00:00Z")
+    assert d.policy_for("2026-12-14T16:00:00-05:00") is POLICY_V1     # opened Monday
+    assert d.policy_for("2026-12-15T11:00:00-05:00") is V2            # 16:00Z, after the change
+    assert RefundDesk("v1", POLICY_V1, None, None).policy_for("2026-12-15T11:00:00-05:00") is POLICY_V1
+
+
+def test_kit_part_is_not_incomplete():
+    from refund_desk.reader import read_with_rules, to_facts
+    f = to_facts(read_with_rules("I'm sending back the pan from the cook kit (HO-109), never used. Keeping the pot."), [])
+    assert f.kit_part == "pan" and not f.missing_parts and not f.used
