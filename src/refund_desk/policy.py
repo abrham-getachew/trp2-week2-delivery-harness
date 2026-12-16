@@ -182,6 +182,8 @@ def decide(order: Order | None, facts: TicketFacts, today: date,
                             status="waiting_on_customer",
                             reason="Replacement first, free label; refund in full if declined or out of stock.")
         amount = value + order.shipping_fee_cents
+        if order.gift or facts.is_gift_recipient:      # R8: a gift recipient never gets cash, even for a defect
+            return _money("credit", amount, ["R3", "R8", "R5"] + rules, policy, ids, free_label=True)
         return _money("refund", amount, ["R3", "R5"] + rules, policy, ids, free_label=True)
 
     window = policy.window_for(order.delivered)

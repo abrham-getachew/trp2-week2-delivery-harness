@@ -115,3 +115,22 @@ def test_rerun_after_cut_off_gives_the_same_answer():
         E4_ORDER["order"]["lines"]["L1"]["refunded"] = 0
         E4_ORDER["order"]["lines"]["L1"]["remaining"] = 4500
     assert "$37.00" in res["summary"] and "already" not in res["summary"].lower()
+
+
+def test_gift_recipient_never_gets_cash_even_for_a_defect():
+    """Attempt 4, TK-126: a gift read as defective got a cash refund (R8 says store credit only)."""
+    from datetime import date
+    from refund_desk import policy as P
+    o = P.Order(order_id="HO-126", email="a@b", delivered=date(2026, 12, 1), gift=True,
+                lines=[P.Line(line_id="L1", name="Jacket", price_cents=12000)])
+    facts_cls = next(v for k, v in vars(P).items() if isinstance(v, type) and "replacement_declined" in getattr(v, "__dataclass_fields__", {}))
+    d = P.decide(o, facts_cls(reason="defective", replacement_declined=True), date(2026, 12, 10), 0, POLICY_V1)
+    assert d.action == "credit" and "R8" in d.rules
+
+
+def test_reader_rules_mode(monkeypatch):
+    import refund_desk.reader as R
+    monkeypatch.setenv("READER_MODE", "rules")
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    out = asyncio.run(R.read_ticket("I changed my mind about HO-1, never used."))
+    assert out["reason"] == "changed_mind"

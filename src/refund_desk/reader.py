@@ -52,7 +52,7 @@ def _model_cfg(gateway: dict | None) -> tuple[str, str, str] | None:
 
 
 async def read_ticket(text: str, gateway: dict | None = None) -> dict:
-    cfg = _model_cfg(gateway)
+    cfg = None if os.getenv("READER_MODE", "").lower() == "rules" else _model_cfg(gateway)
     if cfg:
         try:
             return await _read_with_model(text, *cfg)
