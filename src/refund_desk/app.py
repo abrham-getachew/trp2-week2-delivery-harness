@@ -7,6 +7,8 @@ approval events and repeated requests never pay twice.
 """
 from __future__ import annotations
 
+import asyncio
+
 import hashlib
 import logging
 import os
@@ -128,11 +130,13 @@ class RefundDesk:
         if kind == "ticket.created":
             try:
                 return await self.on_ticket(payload, virtual_now)
-            except WorldError:
-                raise                     # a service error: let the retry try again
+            except (WorldError, TimeoutError, asyncio.TimeoutError):
+                raise                     # a service error or a cut-off: let the retry try again
             except Exception as e:        # a case the code cannot decide: safe, no money moves
-                log.exception("ticket could not be decided; handing to a person")
                 tid = str(_get(payload.get("ticket") or payload, "ticket_id", "id") or "")
+                if self.store.get("acting", tid):
+                    raise                 # it was decided and money may have moved: retry the same decision
+                log.exception("ticket could not be decided; handing to a person")
                 try:
                     await self._note(tid, f"The refund desk could not decide this ticket automatically "
                                           f"({type(e).__name__}). Please review. No money was moved.")
@@ -173,6 +177,15 @@ class RefundDesk:
         prior = self.store.get("ticket_results", ticket_id)
         if prior:   # same ticket sent again: same decision, no new action
             return prior
+        acting = self.store.get("acting", ticket_id)
+        if acting:  # a first try decided and started acting, then was cut off (deadline, outage):
+            # finish THE SAME decision. Deciding again would see our own refund and answer
+            # "already refunded" - a different answer for the same ticket (consistency).
+            import base64, pickle
+            d, order, email = pickle.loads(base64.b64decode(acting))
+            result = await self._act(ticket_id, order, d, email)
+            self.store.put("ticket_results", ticket_id, result)
+            return result
         if not _get(ticket, "body", "text", "message", "description"):
             try:
                 full = await self.world.call("helpdesk_get_ticket", ticket_id=ticket_id)
@@ -224,6 +237,8 @@ class RefundDesk:
         d = decide(order, facts, today, returns, policy)
         self.store.put("decisions", ticket_id, {"version": self.version, "action": d.action,
                                                "amount_cents": d.amount_cents, "rules": d.rules})
+        import base64, pickle
+        self.store.put("acting", ticket_id, base64.b64encode(pickle.dumps((d, order, email))).decode())
         result = await self._act(ticket_id, order, d, email)
         self.store.put("ticket_results", ticket_id, result)
         return result

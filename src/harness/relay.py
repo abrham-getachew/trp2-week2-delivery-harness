@@ -72,6 +72,8 @@ async def _handle(relay: World, tools: dict, webhook_handler, item: dict, state:
         except WorldError as e:
             log.warning("ack %s failed: %s", mid, e)
     asyncio.create_task(ack())          # ack in parallel: the deadline (5 s for health) runs from sending
+    from . import deadline
+    deadline.set_from_item(item)        # this task's answer-by time, from sent_wall_ms
 
     payload = _first(item, "payload", "request", "body", default=None)
     payload = payload if isinstance(payload, dict) else {}
@@ -101,7 +103,16 @@ async def _handle(relay: World, tools: dict, webhook_handler, item: dict, state:
             if not isinstance(event, dict):
                 event = {k: src[k] for k in ("type", "timestamp", "data") if k in src}
             run_id = _first(src, "run_id", default="") or ""
-            out = await webhook_handler(event, run_id, wid) if webhook_handler else {"ok": False}
+            if webhook_handler:
+                # answer the webhook quickly; the work (an approved refund) goes on and is never lost:
+                # a re-sent webhook joins it through the approval id dedupe
+                work = asyncio.ensure_future(webhook_handler(event, run_id, wid))
+                try:
+                    out = await asyncio.wait_for(asyncio.shield(work), timeout=8)
+                except asyncio.TimeoutError:
+                    out = {"ok": True, "status": "accepted", "note": "being processed"}
+            else:
+                out = {"ok": False}
         else:   # call
             tool = _first(src, "tool", "name", "method")
             args = _first(src, "arguments", "args", "input", "params", default={}) or {}

@@ -60,6 +60,8 @@ QUESTIONS = [
     ("it", "What should the app do when the same request or event arrives twice?"),
     # attempt 2 missed 3 hidden requirements: ask late returns (R2), missing parts (R7) and events
     # in other words and to more than one person (the people match on keywords)
+    ("support", "What is rule R2?"),
+    ("support", "Tell me rule R2 about store credit or exchange."),
     ("support", "What happens if an unused item is sent back 45 days after delivery?"),
     ("support", "Between day 31 and day 60, does the customer get store credit or an exchange?"),
     ("finance", "For a return on day 45, do we give store credit or an exchange instead of money back?"),
@@ -205,6 +207,17 @@ class Factory:
         r = self.store.get("orders", order_id)
         if not r:
             return {"state": "failed", "stage": "", "note": "Unknown order_id.", "release": None}
+        # self-healing: an order that failed, or whose worker died (harness restarted), is started again
+        task = self.tasks.get(order_id)
+        if r["state"] != "live" and (task is None or task.done()) and r.get("restarts", 0) < 3:
+            try:
+                loop = asyncio.get_running_loop()
+                r = self._set(order_id, state="queued", stage="restart", restarts=r.get("restarts", 0) + 1,
+                              note="Restarted after a failure.")
+                self.tasks[order_id] = loop.create_task(self._run(order_id))
+                log.warning("order %s restarted (%d)", order_id, r["restarts"])
+            except RuntimeError:
+                pass
         rel = r.get("release")
         rel = rel.get("version") if isinstance(rel, dict) else rel
         return {"state": r["state"], "stage": r["stage"], "note": r["note"], "release": rel or ""}
@@ -326,6 +339,30 @@ class Factory:
             prior = self.store.get("webhooks_done", str(i))
             if prior:
                 return prior
+        if not hasattr(self, "_hook_inflight"):
+            self._hook_inflight = {}
+        for i in ids:                     # the same event re-sent while the first is still working: join it
+            if str(i) in self._hook_inflight:
+                return await asyncio.shield(self._hook_inflight[str(i)])
+        fut = asyncio.get_running_loop().create_future()
+        for i in ids:
+            self._hook_inflight[str(i)] = fut
+        try:
+            res = await self._route_webhook(env, etype, data, run_id, webhook_id)
+            for i in ids:
+                self.store.put("webhooks_done", str(i), res)
+        except BaseException as e:
+            if not fut.done():
+                fut.set_exception(e)
+            raise
+        finally:
+            for i in ids:
+                self._hook_inflight.pop(str(i), None)
+        if not fut.done():
+            fut.set_result(res)
+        return res
+
+    async def _route_webhook(self, env, etype, data, run_id, webhook_id) -> dict:
         pid = self.store.get("runs", str(run_id)) if run_id else None
         if not pid:
             prods = self.store.all("products")
@@ -338,8 +375,6 @@ class Factory:
         else:
             r = await app.handle(etype, data, str(env.get("timestamp", "")), str(webhook_id or ""))
             res = {"ok": True, "summary": r.get("summary", ""), "status": r.get("status")}
-        for i in ids:
-            self.store.put("webhooks_done", str(i), res)
         return res
 
     # ---------- build mode: a product the harness has never seen ----------

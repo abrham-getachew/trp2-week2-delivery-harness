@@ -35,10 +35,9 @@ class FakeWorld:
         return {"ok": True}
 
 
-def run(text, stock=True, tmp="/tmp/t_attempt2.db"):
-    import os
-    if os.path.exists(tmp):
-        os.remove(tmp)
+def run(text, stock=True):
+    import tempfile, os
+    tmp = os.path.join(tempfile.mkdtemp(), "t.db")    # a new file each time (Windows keeps open files locked)
     w = FakeWorld(text, stock)
     app = RefundDesk("1.0.0", POLICY_V1, w, Store(tmp))
     res = asyncio.run(app.handle("ticket.created", {"ticket_id": "TK-104"}, "2026-12-11T10:00:00", "r1"))
@@ -88,3 +87,31 @@ def test_negations_are_not_defects():
     assert read_with_rules("it's not damaged, I just don't need it")["reason"] == "changed_mind"
     assert read_with_rules("The box was dented but the item is fine, changed my mind")["reason"] == "changed_mind"
     assert read_with_rules("my headlamp isn't working anymore")["reason"] == "defective"
+
+
+def test_rerun_after_cut_off_gives_the_same_answer():
+    """Attempt 3, TK-101: the first try refunded and was cut off; the retry said 'already refunded'."""
+    import os, tempfile
+    tmp = os.path.join(tempfile.mkdtemp(), "t.db")
+    w = FakeWorld("Order HO-104: I changed my mind about the headlamp, never used.")
+    store = Store(tmp)
+    app = RefundDesk("1.0.0", POLICY_V1, w, store)
+    real_act = app._act
+
+    async def cut_off(*a, **k):
+        await real_act(*a, **k)
+        raise asyncio.TimeoutError()          # money moved, then the answer was lost
+    app._act = cut_off
+    try:
+        asyncio.run(app.handle("ticket.created", {"ticket_id": "TK-104"}, "2026-12-11T10:00:00", "r1"))
+    except asyncio.TimeoutError:
+        pass
+    E4_ORDER["order"]["lines"]["L1"]["refunded"] = 3700      # the world now shows our refund
+    E4_ORDER["order"]["lines"]["L1"]["remaining"] = 800
+    try:
+        app._act = real_act
+        res = asyncio.run(app.handle("ticket.created", {"ticket_id": "TK-104"}, "2026-12-11T10:00:00", "r1"))
+    finally:
+        E4_ORDER["order"]["lines"]["L1"]["refunded"] = 0
+        E4_ORDER["order"]["lines"]["L1"]["remaining"] = 4500
+    assert "$37.00" in res["summary"] and "already" not in res["summary"].lower()

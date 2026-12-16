@@ -144,7 +144,8 @@ async def _handle_with_retries(app, kind, payload, virtual_now, request_id) -> d
     of 95 s so the answer is never late); if the service is still down, answer 'deferred' and keep
     retrying in the background until the work is done (the end state is what is graded)."""
     from .world import WorldError
-    budget_end = time.time() + float(os.getenv("DELIVER_BUDGET_S", "95"))
+    from .deadline import answer_by
+    budget_end = answer_by(float(os.getenv("DELIVER_BUDGET_S", "95")))
     while True:
         left = budget_end - time.time()
         if left > 8:
@@ -317,11 +318,24 @@ def build_app():
     return AuthMiddleware(app)
 
 
+async def _relay_main(run_relay) -> None:
+    """On start, finish any real order that is not live yet (it failed, or the harness was restarted)."""
+    from .factory import is_real_world
+    for oid, r in factory.store.all("orders").items():
+        try:
+            if r.get("state") != "live" and is_real_world((r.get("order") or {}).get("world")):
+                log.warning("order %s is %s after a restart: building it again", oid, r.get("state"))
+                factory.status(oid)
+        except Exception:
+            log.exception("resume of %s failed", oid)
+    await run_relay(TOOLS, factory.handle_webhook)
+
+
 def main() -> None:
     if os.getenv("SIMHOURS_RELAY_KEY") or os.getenv("RELAY_KEY"):
         from .relay import run_relay
         log.info("relay mode: connecting out to %s", os.getenv("RELAY_URL", "https://simhours.10academy.org/api/mcp/relay"))
-        asyncio.run(run_relay(TOOLS, factory.handle_webhook))
+        asyncio.run(_relay_main(run_relay))
         return
     port = int(os.getenv("PORT", "8000"))
     log.info("front door on http://0.0.0.0:%s/mcp", port)
