@@ -73,6 +73,7 @@ class World:
         self.url = mcp_url
         self.token = token
         self._schemas: dict[str, dict] = {}
+        self._descriptions: dict[str, str] = {}
         self._session: ClientSession | None = None
         self._owner: asyncio.Task | None = None
         self._ready: asyncio.Event | None = None
@@ -104,6 +105,7 @@ class World:
                     if not self._schemas:
                         tools = await session.list_tools()
                         self._schemas = {t.name: (t.inputSchema or {}) for t in tools.tools}
+                        self._descriptions = {t.name: (t.description or "") for t in tools.tools}
                         DATA.mkdir(exist_ok=True)
                         (DATA / "world_tools.json").write_text(json.dumps(self._schemas, indent=2))
                     self._session = session
