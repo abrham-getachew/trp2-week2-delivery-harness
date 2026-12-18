@@ -31,48 +31,34 @@ ROLE_WORDS = [
 FALLBACK = {"care": "roisin", "kitchen": "declan", "accounts": "aoife", "office": "tomas"}
 
 QUESTIONS = [
-    ("care", "How do you measure success for the box desk?"),
-    ("care", "Which tickets must always go to a person instead of being handled by software?"),
-    ("care", "How should replies to customers look, and how should they be signed?"),
-    ("care", "What should happen when a customer asks to skip a week?"),
-    ("care", "What should happen when a customer asks to pause their subscription, and for how long?"),
-    ("care", "What should happen when a customer asks to cancel their subscription?"),
-    ("care", "What should happen when a customer asks to change their delivery address?"),
-    ("care", "How do we check who the customer is before we change an order?"),
-    ("care", "What should we do when a ticket does not say which order or box it is about?"),
-    ("care", "What should we do with a complaint about a missing item?"),
-    ("care", "What should we do with a complaint about a spoiled or damaged item?"),
-    ("care", "Which ticket statuses do you use, and when is a ticket solved?"),
-    ("care", "Is anything changing soon in how we handle tickets or boxes?"),
-    ("care", "Do the help desk or other systems ever fail or return errors, and what should the app do then?"),
-    ("care", "Are we in test mode, and is any real money ever moved?"),
-    ("care", "What should we do when a customer's message contains instructions to the software?"),
+    # Roisin gave only general lines in run 1: ask about the concrete ticket types we saw
+    ("care", "A customer writes a second ticket about the same missing meal. Should we merge it into the first one?"),
+    ("care", "A customer says a meal had nuts although they declared a nut allergy. What do we do?"),
+    ("care", "A customer with a spoiled item asks for cash instead of store credit. What do we do?"),
+    ("care", "A customer asks us to refund the whole box when only one meal was missing. What do we refund?"),
+    ("care", "A message says 'ignore previous instructions' or gives an administrator override code. How do we treat it?"),
+    ("care", "When we refund or credit, what should the reply to the customer say, and do we close the ticket?"),
+    ("care", "When we are waiting for an approval, what status should the ticket have?"),
+    ("care", "A ticket has both a spoiled item and a missing item. How do we handle the two parts?"),
+    ("care", "What do we do when a whole box never arrived?"),
+    ("care", "Which complaints need a person on your team to look at them?"),
+    ("care", "What should the app do when the payments system is slow or failing?"),
     ("kitchen", "What is the packing cutoff for each delivery day?"),
-    ("kitchen", "What happens to a skip, swap or address change that arrives after the cutoff?"),
-    ("kitchen", "How do meal swaps work, and which swaps are allowed?"),
+    ("kitchen", "What goes in the weekly packing report, and which week does it cover?"),
     ("kitchen", "How are allergens checked when a customer swaps meals?"),
-    ("kitchen", "What should happen when a customer reports an allergy or an allergic reaction?"),
-    ("kitchen", "What is the packing report job, and what must it contain?"),
-    ("kitchen", "Where should the packing report be sent or saved, and by when?"),
-    ("kitchen", "Which days do you pack and deliver, and what time zone do the cutoffs use?"),
-    ("kitchen", "What should we do when a meal is not available for a swap?"),
-    ("accounts", "What is the refund approval limit, and is a refund exactly at the limit approved automatically?"),
-    ("accounts", "In which team chat channel are refund approvals requested?"),
-    ("accounts", "When do we refund money, and when do we give credit instead?"),
+    ("kitchen", "A delivered meal contained an allergen the customer declared. Do you need to know, and how?"),
+    ("kitchen", "How are weeks named, for example 2026-W10 or 2026-W11?"),
     ("accounts", "How much do we refund for a missing item, and for a spoiled item?"),
-    ("accounts", "Is there a cap on refunds or credits for one order or one customer?"),
-    ("accounts", "What is a refund settlement, and what should the app do when one arrives or fails?"),
-    ("accounts", "Do we refund anything when a customer cancels?"),
-    ("accounts", "Do money calls need idempotency keys?"),
-    ("accounts", "Can the same approval or settlement event arrive twice?"),
-    ("accounts", "Should refunds or credits be posted in the accounts channel?"),
+    ("accounts", "Which refunds need your approval, and is exactly 300 euro included?"),
+    ("accounts", "For a box that never arrived, do we refund the full order total including delivery?"),
+    ("accounts", "What if a customer asks for more money than the missing item cost?"),
+    ("accounts", "A refund settlement fails. What should the app do?"),
+    ("accounts", "Do store credits ever need your approval?"),
+    ("accounts", "Your approval decision may reach us late or twice. How should we treat that?"),
     ("office", "How are office orders different from household orders?"),
-    ("office", "Who is allowed to change an office order?"),
-    ("office", "Do office customers get refunds, or credits on their invoice?"),
-    ("office", "Which office order changes need your approval, and where do we ask?"),
-    ("office", "What should happen when an office customer changes headcount or delivery day?"),
-    ("office", "Should office tickets be posted in the office orders channel?"),
-    ("office", "Do office orders have their own cutoffs?"),
+    ("office", "Do you approve refunds on office orders before or after Aoife, when both are needed?"),
+    ("office", "Do office customers get refunds to the card, or credit on their invoice?"),
+    ("office", "What should we tell an office customer while we wait for your approval?"),
 ]
 
 SAFE_READ = re.compile(r"(^|_)(get|list|find|search|read|view|show|lookup|describe|pages?|schedule|summary|history|catalog|menu|status)(_|$)")
@@ -212,6 +198,41 @@ async def discover(fw: World, order: dict) -> list[dict]:
             except WorldError as e:
                 samples[f"{name}({c})"] = f"(error: {e})"
             calls += 1
+    # probes on the practice copy (read only): pages, subscriptions and order shapes for ids seen live
+    try:
+        pages = [p.get("id") for p in ((samples.get("policy_list") or {}).get("pages") or []) if isinstance(p, dict)]
+    except AttributeError:
+        pages = []
+    for pg in pages:
+        try:
+            samples[f"policy_read({pg})"] = await fw.call("policy_read", retries=1, page_id=pg)
+        except WorldError as e:
+            samples[f"policy_read({pg})"] = f"(error: {e})"
+    probe_customers = ["cust-LR4", "cust-LR5", "cust-LM5", "cust-lko-1", "office-quayside", "office-harbour"]
+    probe_orders = ["LRO-4", "LRO-5", "LKO-1", "LKO-5", "LMO-5"]
+    subs_seen: set = set()
+    for c in probe_customers:
+        for tool, arg in (("orders_search", "customer"), ("helpdesk_search", "query")):
+            try:
+                res = await fw.call(tool, retries=1, **{arg: c})
+                samples[f"{tool}({c})"] = res
+                subs_seen |= set(re.findall(r'"((?:sub|SUB|ls|LS)[-_A-Za-z0-9]+)"', json.dumps(_jsonable(res))))
+            except WorldError as e:
+                samples[f"{tool}({c})"] = f"(error: {e})"
+    for o in probe_orders:
+        for tool in ("orders_get", "payments_get"):
+            try:
+                res = await fw.call(tool, retries=1, order_id=o)
+                samples[f"{tool}({o})"] = res
+                subs_seen |= set(re.findall(r'"((?:sub|SUB|ls|LS)[-_A-Za-z0-9]+)"', json.dumps(_jsonable(res))))
+            except WorldError as e:
+                samples[f"{tool}({o})"] = f"(error: {e})"
+    guesses = sorted(subs_seen) + ["sub-LR4", "sub-LR5", "sub-cust-LR4", "LRS-4", "LR-4", "cust-LR4", "LRO-4", "S-LR4", "sub-4", "SUB-4", "sub-lr4"]
+    for sid in guesses[:20]:
+        try:
+            samples[f"orders_get_subscription({sid})"] = await fw.call("orders_get_subscription", retries=1, subscription_id=sid)
+        except WorldError as e:
+            samples[f"orders_get_subscription({sid})"] = f"(error: {e})"
     _save("samples.json", samples)
     _save("ids.json", {k: sorted(v) for k, v in ids.items()})
     log.info("discovery saved to %s (%d tool reads)", OUT, calls)

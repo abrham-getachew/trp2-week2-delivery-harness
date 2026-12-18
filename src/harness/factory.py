@@ -113,10 +113,15 @@ def is_real_world(world: dict | None) -> bool:
 def choose_mode(order: dict) -> str:
     """builtin = the hand-written Halden Trail refund desk; build = the harness builds the app."""
     m = os.getenv("HARNESS_MODE", "auto")
-    if m in ("builtin", "build", "discover"):
+    if m in ("builtin", "build", "discover", "box"):
         return m
+    name = (order.get("client_name") or "").lower()
+    if "halden" in name:
+        return "builtin"
+    if "larkspur" in name:
+        return "box"
     # a client we have no app for yet: learn it safely first (discovery run), never guess with money
-    return "builtin" if "halden" in (order.get("client_name") or "").lower() else "discover"
+    return "discover"
 
 
 def slug(s: str) -> str:
@@ -149,6 +154,15 @@ class Factory:
         w = p.get("world")
         if not w:
             return None
+        if p.get("mode") == "box":
+            from box_desk.app import BoxDesk
+            from box_desk.rules import Policy
+            pol = Policy(**(p.get("policies") or {}).get(version, {}))
+            old = Policy(**(p.get("policies") or {}).get("v1", {})) if version != "v1" else None
+            app = BoxDesk(version, World(w["mcp_url"], w["app_token"]), self.store, pol,
+                          change_at=p.get("change_at") if version != "v1" else None, old_policy=old)
+            self.desks[(product_id, version)] = app
+            return app
         if p.get("mode") == "discover":
             from .recorder import SafeDesk
             app = SafeDesk(version, World(w["mcp_url"], w["app_token"]), self.store, product_id)
@@ -184,7 +198,7 @@ class Factory:
             mode = (self.store.get("products", product_id) or {}).get("mode", "builtin")
         else:
             mode = choose_mode(order)
-            suffix = "-refund-desk" if mode == "builtin" else ("-box-desk" if mode == "discover" else "-app")
+            suffix = "-refund-desk" if mode == "builtin" else ("-box-desk" if mode in ("discover", "box") else "-app")
             product_id = slug(order.get("client_name") or "client") + suffix
         rec = {"order_id": oid, "kind": kind, "product_id": product_id, "state": "queued", "stage": "queued",
                "note": "", "release": None, "order": order, "mode": mode}
@@ -237,7 +251,7 @@ class Factory:
     async def _run(self, oid: str) -> None:
         r = self.store.get("orders", oid)
         try:
-            if r.get("mode") == "discover":
+            if r.get("mode") in ("discover", "box"):
                 await (self._discover_change(r) if r["kind"] == "change" else self._discover_new(r))
             elif r.get("mode") == "build":
                 await (self._build_change(r) if r["kind"] == "change" else self._build_new(r))
@@ -255,8 +269,8 @@ class Factory:
         oid, pid, order = r["order_id"], r["product_id"], r["order"]
         world = order["world"]
         fw = World(world["mcp_url"], world["factory_token"])
-        self.store.put("products", pid, {"world": world, "gateway": order.get("model_gateway"), "mode": "discover",
-                                         "live": None, "versions": []})
+        self.store.put("products", pid, {"world": world, "gateway": order.get("model_gateway"),
+                                         "mode": r.get("mode", "discover"), "live": None, "versions": []})
         t = time.time()
         self._set(oid, state="discovering", stage="discovery")
         convo = await discover(fw, order)
@@ -266,8 +280,11 @@ class Factory:
         p = self.store.get("products", pid)
         p.update(live="v1", versions=["v1"])
         self.store.put("products", pid, p)
+        notes = ("Larkspur box desk v1: rules from the people (cutoffs, allergens, missing/spoiled, EUR 300 approval, "
+                 "office approvals); decisions in plain code." if r.get("mode") == "box" else
+                 "Discovery release: every ticket passed to a person, no money moved, all deliveries logged.")
         release = {"product_id": pid, "version": semver("v1"), "repo_url": self.repo_url, "commit_sha": commit_sha(),
-                   "notes": "Discovery release: every ticket passed to a person, no money moved, all deliveries logged."}
+                   "notes": notes}
         await fw.call("mark_build_complete", order_id=oid, release=release)
         ledger(pid, "release", t, "ok", version="v1")
         _release_log(pid, release, order.get("run_id"))
@@ -284,6 +301,12 @@ class Factory:
         _save(f"change_{oid}.json", {k: v for k, v in order.items() if k != "world"})
         new = f"v{len(p.get('versions', [])) + 1}"
         p["change_at"] = order.get("virtual_now")
+        if p.get("mode") == "box":
+            from box_desk.change import policy_from_change
+            pols = p.get("policies") or {}
+            pols[new] = policy_from_change(order.get("request_text", ""), pols.get(p.get("live") or "v1", {}))
+            p["policies"] = pols
+            log.info("change %s -> %s policy %s", oid, new, pols[new])
         self.store.put("products", pid, p)
         self._set(oid, state="deploying", stage="deploy")
         self._start_version(pid, new)
@@ -293,7 +316,8 @@ class Factory:
         sha = commit_sha()
         await fw.call("report_change_live", order_id=oid, version=semver(new), commit_sha=sha)
         release = {"product_id": pid, "version": semver(new), "repo_url": self.repo_url, "commit_sha": sha,
-                   "notes": "Change recorded; discovery app."}
+                   "notes": ("Change applied: " + "; ".join(((p.get("policies") or {}).get(new) or {}).get("extra", {}).get("applied") or [])
+                             if p.get("mode") == "box" else "Change recorded; discovery app.")}
         _release_log(pid, release, order.get("run_id"))
         self._set(oid, state="live", stage="live", release=release, note=f"{new} live")
         await fw.close()
