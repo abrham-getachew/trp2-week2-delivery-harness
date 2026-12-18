@@ -20,7 +20,7 @@ from harness.world import World, WorldError
 from . import rules as R
 
 log = logging.getLogger("box_desk")
-SIGN = "\n\nLarkspur Pantry customer care"
+SIGN = "\n\nThe Larkspur Pantry team"   # Roisin (run 2): sign this way, short and warm
 TRAIL = Path("data") / "box_desk_trail.jsonl"
 
 
