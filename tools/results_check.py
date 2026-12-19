@@ -167,6 +167,16 @@ def main() -> int:
             if n not in covered and n not in cfg.get("not_covered_by_a_check", {}):
                 errors.append(f"mold rule {n} is neither covered by a check nor listed as not covered")
     errors += check_claims()
+    # the generated evidence pages (TRACE.md, PROVENANCE.md, SWITCH.md, ROUTING_CHANGE.md) must match the records
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("evidence", ROOT / "tools" / "evidence.py")
+    ev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ev)
+    for path, fn in ev.PAGES.items():
+        text, errs = fn()
+        errors += [f"{path}: {e}" for e in errs]
+        if not (ROOT / path).exists() or (ROOT / path).read_text(encoding="utf-8") != text:
+            errors.append(f"{path} is missing or out of date (run python tools/evidence.py)")
     for e in errors:
         print("MISMATCH:", e)
     print("ok" if not errors else f"{len(errors)} problem(s)")

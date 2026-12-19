@@ -8,6 +8,17 @@ Start here: **DESIGN.md** (how it works, where the checks live), **RESULTS.md** 
 records), **CLAIMS.md** (each claim and the file behind it, plus the gaps). `python tools/results_check.py` checks
 RESULTS.md and CLAIMS.md against `results/`, `deliveries/`, `ledger/` and `RELEASES.md`.
 
+## Evidence map for reviewers (where each part is, all in this repository)
+
+| topic | read this | raw records it is generated from / checked against |
+|---|---|---|
+| Discovery and molds | `molds/larkspur-pantry-box-desk/PROVENANCE.md` (rule -> exact conversation line; how defaults are stored), `mold-v1.md`, `mold-v2.md` | `conversations/larkspur-pantry-box-desk.jsonl` |
+| Build and traceability | `TRACE.md` (each release: ledger line -> gate -> product commit -> issue -> run -> RELEASES.md, every link checked) | `ledger/ledger.jsonl`, `gates/`, `products/larkspur-pantry-box-desk/COMMITS.md`, `ISSUES.md`, `results/sim-hours-runs.json`, `RELEASES.md`; product repo https://github.com/abrham-getachew/larkspur-pantry-box-desk |
+| Checks and gate | `checks/examiner.json` (each check: rules covered, how, what it misses), `DESIGN.md` section 4 | `tests/test_box_desk_rules.py`, `tests/test_box_desk_cases.py`, `gates/larkspur-pantry-box-desk.jsonl` |
+| Deployment and traffic | `deliveries/SWITCH.md` (deliveries around each switch, version per delivery), `DESIGN.md` section 3 | `deliveries/larkspur-pantry-box-desk.jsonl`, `tests/test_switch_in_flight.py` |
+| Routing and cost | `results/ROUTING_CHANGE.md` (one routing change, measured), RESULTS.md routing table | `ledger/ledger.jsonl`, `deliveries/`, `results/` |
+| Claims | `CLAIMS.md` (client summary first; every claim names a file and a text) | `python tools/results_check.py` (also runs `tools/evidence.py` checks) |
+
 ## How it works (short)
 
 - **Front door** (`src/harness/server.py`): an MCP server at `/mcp` with `describe`, `submit_order`,

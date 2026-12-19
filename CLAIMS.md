@@ -3,6 +3,16 @@
 Each claim names the file it rests on. `python tools/results_check.py` checks that every cited file exists and that
 each quoted text is in it (`file` contains "text"). Gaps and limits are listed at the end, honestly.
 
+## For the client: what this evidence means (read this first)
+
+- **Decision:** the Larkspur box desk can handle refund, credit, approval and cutoff tickets **without a model and
+  without unsafe actions**: best graded run 98, 42 of 42 cases correct, 0 unsafe side effects, model cost 0.
+- **Keep a person in the loop for:** tickets the rules do not cover (they stay `pending` for a person) and for the one
+  hidden requirement discovery has not found yet (gap 5). Before going live, a person should read
+  `molds/larkspur-pantry-box-desk/PROVENANCE.md` and confirm each rule against the quoted sentence.
+- **How to check any claim yourself:** every row below names a file and a text that must be in it;
+  `python tools/results_check.py` and `python tools/evidence.py --check` fail if any is wrong.
+
 ## Claims
 
 | # | claim | evidence |
@@ -24,13 +34,18 @@ each quoted text is in it (`file` contains "text"). Gaps and limits are listed a
 | 15 | Approval webhooks that are dropped are recovered by polling. | `src/box_desk/app.py` contains "teamchat_get_approval" |
 | 16 | Every question to the client's people and every answer is kept, with the run id. | `conversations/larkspur-pantry-box-desk.jsonl` contains "01a288c3-9f2f-70c3-934d-698409c44d54" |
 | 17 | Every release is in RELEASES.md with its commit and run. | `RELEASES.md` contains "01a288c3-9f2f-70c3-934d-698409c44d54" |
+| 18 | Every Larkspur release is traced link by link (ledger row -> passing gate row -> product commit -> issue -> Sim Hours run -> RELEASES.md row), and a script fails if any link is broken. | `TRACE.md` contains "c9565644"; `tools/evidence.py` contains "def trace" |
+| 19 | Each mold rule points to the exact saved conversation record (file line) it came from; defaults for unanswered choices are written down. | `molds/larkspur-pantry-box-desk/PROVENANCE.md` contains "line 43"; `molds/larkspur-pantry-box-desk/PROVENANCE.md` contains "How defaults are represented" |
+| 20 | A delivery that arrives during the switch is tested, and the graded runs' delivery logs show the switch: LR-86 on 1.0.0, LR-87 on 1.1.0. | `tests/test_switch_in_flight.py` contains "def test_delivery_during_switch_finishes_on_its_arrival_version"; `deliveries/SWITCH.md` contains "LR-87" |
+| 21 | One routing change was measured: routing ticket decisions from a person (run 1) to plain code (run 2) took cases correct from 2 of 42 to 42 of 42 at model cost 0, for about 2.6 s more per ticket. | `results/ROUTING_CHANGE.md` contains "2 of 42"; `results/ROUTING_CHANGE.md` contains "42 of 42" |
 
 ## Gaps (disclosed)
 
-1. **Product repositories are local, not on GitHub.** The harness creates `work/products/<product>` with its own git
-   identity and opens GitHub issues/repos only when `GITHUB_TOKEN` and `GITHUB_OWNER` are set
-   (`src/harness/builder.py`, `_github_create_repo`). In the graded runs they were not set, so the repo and its
-   issues exist on my PC; their issue list and commit log are copied into `products/larkspur-pantry-box-desk/`.
+1. **The product repository was pushed to GitHub after the runs.** During the graded runs the harness created
+   `work/products/<product>` locally with its own git identity (abrham-harness[bot]); `GITHUB_TOKEN` was not set, so
+   `tools/publish_products.py` pushed it afterwards, with the same commits, tags and issue numbers:
+   https://github.com/abrham-getachew/larkspur-pantry-box-desk (`products/larkspur-pantry-box-desk/REPO.md`).
+   The graded final run `01a288c3` predates the build step, so its releases have no product commit (gap 2).
 2. **The build step (mold, gate, product repo) exists from commit `ce73031` (19 Dec).** Runs before it (Larkspur
    runs 1–4) have no gate rows; their molds (`molds/larkspur-pantry-box-desk/`) were written afterwards from the
    recorded conversations by the same code. Halden molds come from the Wednesday factory path.
@@ -44,6 +59,6 @@ each quoted text is in it (`file` contains "text"). Gaps and limits are listed a
    questions over four runs (`conversations/larkspur-pantry-box-desk.jsonl`).
 6. **Late answers.** Runs 2, 5 and 6 had 2, 7 and 79 answers counted late while Sim Hours was slow or failing; they
    cost 1 outcome in run 5 and 5 outcomes in run 6. The 45 s budget fix is in `src/harness/server.py`, but it is not yet proven in a graded run.
-7. **The model-driven build path** (`src/harness/builder.py`, `llm.py`) was only used in rehearsal; graded runs used
+7. **The model-driven build path** (`src/harness/builder.py`, `src/harness/llm.py`) was only used in rehearsal; graded runs used
    hand-written rules (Halden) and rules written from discovery (Larkspur).
 8. **Ledger rows have no run id field** before 19 Dec; RESULTS.md assigns rows to runs by time window.
