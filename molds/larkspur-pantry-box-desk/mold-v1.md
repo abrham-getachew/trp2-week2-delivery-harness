@@ -1,6 +1,6 @@
 # Mold: larkspur-pantry-box-desk v1
 
-Run: 01a28e40-e3e0-74a6-a346-8ec0469179f5. Route: plain-code (no model): money, approvals and cutoffs are decided by fixed rules, so no model call is needed.
+Run: 01a28e72-b230-7758-a0a5-273132b55ca0. Route: plain-code (no model): money, approvals and cutoffs are decided by fixed rules, so no model call is needed.
 
 Each rule names its source: the person's own words from `conversations/larkspur-pantry-box-desk.jsonl`.
 
