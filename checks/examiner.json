@@ -87,9 +87,24 @@
       ],
       "how": "all 40 real customer emails through the app before and after the change: refunds, credits, approvals and their order (Tomas before Aoife), the merge, a duplicated approval, a re-delivery, final ticket statuses and the reply sign-off",
       "misses": "reply wording beyond the sign-off; world outages (tested live, not here); rule 2 (allergen swaps arrive only as form tickets)"
+    },
+    "test_approval_boundaries_from_the_rules": {
+      "covers": [
+        5,
+        6,
+        "C1",
+        "C2"
+      ],
+      "how": "expected values come from the people's sentences, not from a graded run: 299.99 no approval, exactly 300.00 Aoife (rule 5 'or more'); office customer: Tomas first, then Aoife (rule 6); after the change: exactly 20.00 no approval, 20.01 Aoife (C1 'over EUR 20'); spoiled refunds are not caught by the missing-item line; C2 card refund",
+      "misses": "approval amounts summed across several tickets for the same order (each ticket is checked on its own amount)"
+    },
+    "test_allergen_swap_is_refused": {
+      "covers": [
+        2
+      ],
+      "how": "a swap into a meal containing a declared allergen (peanut) is refused with no subscription_swap call and the customer is told why; a safe swap goes through",
+      "misses": "allergens written with a different word than the menu uses (e.g. 'groundnut' vs 'peanut')"
     }
   },
-  "not_covered_by_a_check": {
-    "2": "allergen-safe swaps: the app code exists (box_desk/app.py _subscription) but Larkspur only sent swap requests as form tickets with no meal, which are held for a person"
-  }
+  "not_covered_by_a_check": {}
 }

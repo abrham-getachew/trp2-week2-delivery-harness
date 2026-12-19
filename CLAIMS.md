@@ -38,6 +38,8 @@ each quoted text is in it (`file` contains "text"). Gaps and limits are listed a
 | 19 | Each mold rule points to the exact saved conversation record (file line) it came from; defaults for unanswered choices are written down. | `molds/larkspur-pantry-box-desk/PROVENANCE.md` contains "line 43"; `molds/larkspur-pantry-box-desk/PROVENANCE.md` contains "How defaults are represented" |
 | 20 | A delivery that arrives during the switch is tested, and the graded runs' delivery logs show the switch: LR-86 on 1.0.0, LR-87 on 1.1.0. | `tests/test_switch_in_flight.py` contains "def test_delivery_during_switch_finishes_on_its_arrival_version"; `deliveries/SWITCH.md` contains "LR-87" |
 | 21 | One routing change was measured: routing ticket decisions from a person (run 1) to plain code (run 2) took cases correct from 2 of 42 to 42 of 42 at model cost 0, for about 2.6 s more per ticket. | `results/ROUTING_CHANGE.md` contains "2 of 42"; `results/ROUTING_CHANGE.md` contains "42 of 42" |
+| 22 | Every mold rule now has a gate check, including rule 2 (allergen-safe swaps), and the approval lines are checked at their exact boundaries (299.99 / 300.00, 20.00 / 20.01) from the people's own sentences. | `checks/examiner.json` contains "test_allergen_swap_is_refused"; `tests/test_box_desk_rules.py` contains "def test_approval_boundaries_from_the_rules" |
+| 23 | A controlled replay of the same 40 tickets shows the routing gain with nothing else changed: routed to a person 4 of 40 correct, routed to plain code 40 of 40, 0 unsafe moves, model cost 0. | `results/ROUTING_REPLAY.md` contains "40 of 40"; `tools/evidence.py` contains "def routing_replay" |
 
 ## Gaps (disclosed)
 
@@ -49,10 +51,12 @@ each quoted text is in it (`file` contains "text"). Gaps and limits are listed a
 2. **The build step (mold, gate, product repo) exists from commit `ce73031` (19 Dec).** Runs before it (Larkspur
    runs 1–4) have no gate rows; their molds (`molds/larkspur-pantry-box-desk/`) were written afterwards from the
    recorded conversations by the same code. Halden molds come from the Wednesday factory path.
-3. **The gate's expected answers partly come from a graded run.** `tests/test_box_desk_cases.py` expects the money
+3. **The 40-case check's expected answers come from a graded run.** `tests/test_box_desk_cases.py` expects the money
    moves and final statuses of run 2, which Sim Hours graded 42 of 42 correct; they were not derived independently.
-   It does not check reply wording beyond the sign-off. Rule 2 (allergen-safe swaps) has no check, because Larkspur
-   only sent swaps as form tickets with no meal (`checks/examiner.json`, `not_covered_by_a_check`).
+   The rule checks in `tests/test_box_desk_rules.py` (order prices, photo, injection, cutoffs, approval boundaries,
+   allergen swaps) take their expected values from the people's sentences instead. No check covers reply wording
+   beyond the sign-off. The two newest checks (approval boundaries, allergen swap) were added after the last release,
+   so `gates/` has no release row with them yet; they run in every future gate.
 4. **RELEASES.md was rebuilt for runs before 18 Dec 11:50 UTC** from `ledger/ledger.jsonl`, because code-update
    zips replaced the file. The rebuilt rows are marked in `RELEASES.md`.
 5. **Discovery is 6 of 7 in every graded run after run 1.** One hidden requirement was never disclosed in 151 recorded
@@ -65,8 +69,9 @@ each quoted text is in it (`file` contains "text"). Gaps and limits are listed a
 9. **Rule 9 (customer text is data) comes from the written brief, not from a person**, so it has no conversation line
    (`molds/larkspur-pantry-box-desk/PROVENANCE.md`). The people sometimes gave the same answer to several questions;
    PROVENANCE.md shows the record whose question matches the rule and lists the other lines.
-10. **The routing comparison is not a controlled test.** `results/ROUTING_CHANGE.md` compares run 1 (tickets routed to a
-    person) with run 2 (tickets routed to plain code); the code, the discovery questions and the run also changed
-    between them, so the 2/42 -> 42/42 gain is not caused by the routing change alone.
+10. **The live routing comparison is not a controlled test**, because the code, the questions and the run also
+    changed between run 1 and run 2 (`results/ROUTING_CHANGE.md`). The controlled replay
+    (`results/ROUTING_REPLAY.md`) holds tickets, world and code constant, but it uses an in-process copy of the
+    Larkspur tools, not live Sim Hours.
 11. **The traced product releases are from runs 5 and 6, not the graded final run.** The graded final run `01a288c3`
     ran before the build step existed (gap 2), so `TRACE.md` traces the releases of runs `01a28e40` and `01a28e72`.

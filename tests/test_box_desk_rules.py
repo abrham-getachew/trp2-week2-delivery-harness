@@ -101,3 +101,66 @@ def test_run1_cases_mixed_allergen_change():
                            "card instead of credited. Thursday's packing cutoff moves to Tuesday 12:00.", {})
     assert p["missing_over_cents"] == 2000 and p["spoiled_mode"] == "refund" and p["cutoffs"]["thu"] == "tue 12:00"
     assert "accounts_limit_cents" not in p      # the "€300 before" must not become the new limit
+
+
+# ---------- checks whose expected values come from the people's own sentences, not from a graded run ----------
+
+def test_approval_boundaries_from_the_rules():
+    """Rule 5 (Aoife): 'Refunds of EUR 300.00 OR MORE need my approval'. Rule 6 (Tomas): office customers need his
+    approval first. Change C1: missing-item refunds OVER EUR 20 need Aoife. Values are taken from those sentences."""
+    from box_desk.app import BoxDesk
+    from box_desk.change import policy_from_change
+    v1 = Policy()
+    desk = BoxDesk("v1", None, None, v1)
+    assert desk._approvals(False, 29999, v1, missing=True) == []                     # 299.99: no approval
+    assert desk._approvals(False, 30000, v1, missing=True) == ["accounts"]           # exactly 300.00: approval
+    assert desk._approvals(True, 1250, v1, missing=True) == ["office"]               # office: Tomas first
+    assert desk._approvals(True, 30000, v1, missing=True) == ["office", "accounts"]  # office, then Aoife
+    assert desk._approvals(False, 50000, v1, missing=False, money=False) == []       # store credit moves no money
+    v2 = Policy(**policy_from_change("Two changes from now: refunds for missing items over €20 need Aoife's "
+                                     "approval in #accounts, and spoiled items with a photo are refunded to the "
+                                     "card instead of credited.", {}))
+    assert desk._approvals(False, 2000, v2, missing=True) == []                      # exactly 20.00: not over
+    assert desk._approvals(False, 2001, v2, missing=True) == ["accounts"]            # 20.01: over EUR 20
+    assert desk._approvals(False, 2500, v2, missing=False) == []                     # spoiled refund: rule is for missing
+    assert v2.spoiled_mode == "refund" and v1.spoiled_mode == "credit"               # C2: card refund after the change
+
+
+def test_allergen_swap_is_refused():
+    """Rule 2 (Declan): 'Never swap a meal into one that contains an allergen the subscription declares. If the only
+    swap would, refuse the swap and tell the customer.'"""
+    import asyncio
+    from box_desk.app import BoxDesk
+
+    class World:
+        def __init__(self):
+            self.calls = []
+
+        async def call(self, tool, retries=None, **kw):
+            self.calls.append(tool)
+            if tool == "orders_get_subscription":
+                return {"subscription": {"delivery_day": "thursday", "allergens": ["peanut"],
+                                         "menu": [{"name": "Peanut satay", "allergens": ["peanut", "soy"]},
+                                                  {"name": "Lemon chicken", "allergens": []}]}}
+            if tool == "kitchen_get_cutoffs":
+                return {"cutoffs": {"tue": "sun 18:00", "thu": "tue 18:00", "sat": "thu 18:00"}}
+            return {}
+
+    class Mem:
+        def get(self, *a, **k):
+            return None
+
+        def put(self, *a, **k):
+            pass
+
+    async def swap(to):
+        w = World()
+        desk = BoxDesk("v1", w, Mem(), Policy())
+        plan = {"customer": "cust-77", "order_id": "LKO-77", "order": {"subscription_id": "sub-77"},
+                "do": "swap", "swap_to": to, "now": "2026-03-09T09:00:00Z"}
+        return await desk._subscription("LK-x", plan), w.calls
+
+    (ok, summary, reply), calls = asyncio.run(swap("peanut satay"))
+    assert "refused" in summary and "subscription_swap" not in calls and "peanut" in reply
+    (ok, summary, reply), calls = asyncio.run(swap("lemon chicken"))
+    assert "Swapped to Lemon chicken" in summary and "subscription_swap" in calls
