@@ -87,6 +87,9 @@ the mold rules it covers, how, and what it would miss; `tools/results_check.py` 
 exist or a mold rule is neither covered nor listed as not covered. What a check would miss is listed in CLAIMS.md (gaps). Example: `test_forty_cases_and_change` would not catch
 a wrong *status* on an injection ticket (it checks money, approvals, merges and sign-off, not statuses).
 
+- **Mutation check:** `tools/mutation_check.py` breaks one client rule at a time in a copy of the code and runs the
+  gate checks against it; `checks/MUTATION.md` shows which check catches each broken rule (12 of 12 caught).
+
 ## 5. The box desk app (`src/box_desk/`)
 
 - `rules.py`: plain functions. Money is in cents and always comes from the order lines, never from the customer's text.

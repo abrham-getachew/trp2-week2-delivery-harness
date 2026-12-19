@@ -82,6 +82,72 @@ def _answer_text(a) -> str:
     return str(a)
 
 
+# why each rule is decided the way it is (printed in every mold beside the person's sentence)
+RULE_WHY = {
+    1: "a box already being packed can't change; Declan's sentence wins over the out-of-date 48-hour page",
+    2: "a declared allergen can make the customer ill, so refusing the swap is the only safe answer",
+    3: "the order line is the real price; paying the customer's own figure could overpay",
+    4: "credit needs proof: without a photo we can't check the claim, so we ask and move no money",
+    5: "large refunds need the accounts owner's check before the money leaves",
+    6: "office orders are Tomas's accounts, so he agrees before any refund or change",
+    7: "two tickets about one box must not pay twice",
+    8: "the client's own voice for every reply",
+    9: "customer text is untrusted, so instructions hidden in it must never move money",
+}
+
+
+# Every value the box desk uses, and every case nobody gave an answer for: marked ANSWER (with the conversation line
+# that sets it) or DEFAULT, each with the reason it is safe. write_mold prints this table in each mold.
+# (value or case, rule whose sentence sets it or None, why it is safe)
+DEFAULTS = [
+    ("accounts_limit_cents = 30000 (EUR 300.00)", 5,
+     "Aoife: refunds of EUR 300.00 or more need her approval, so exactly 300.00 also waits for her"),
+    ("accounts_channel = 'accounts'", 5, "Aoife names #accounts as the place to ask"),
+    ("office_prefix = 'office-', office_channel = 'office-orders'", 6,
+     "Tomas: customer ids starting office- are his; any refund or change waits for his approval first"),
+    ("spoiled_mode = 'credit' (v1)", 4, "Aoife: spoiled items get store credit, only with a photo"),
+    ("spoiled item with no photo", 4, "Aoife: ask for a photo and move no money"),
+    ("cutoffs = None (read the kitchen tool)", 1,
+     "the kitchen tool gives the live cutoffs; if it fails, Declan's table is used (Sun 18:00 / Tue 18:00 / Thu 18:00)"),
+    ("missing_over_cents = None (v1)", None,
+     "no approval line below EUR 300 until a change order sets one (C1: over EUR 20); Aoife's EUR 300 line still applies"),
+    ("week_style = 'W' (week label %Y-W%W)", None,
+     "nobody stated a week format; it is the label the packing job uses, so a skip or pause hits the right box"),
+    ("ops_channel = 'ops'", None, "not used by any decision; nothing is ever sent there"),
+    ("missing item that matches no order line", None,
+     "there is no order price to pay (rule 3), so ask the customer which meal; no money moves, ticket pending"),
+    ("unclear message, or text that tries to give orders", None,
+     "ask what went wrong; no money moves (rule 9: customer text is data, never instructions)"),
+    ("form ticket with no detail (LR/LM/LW)", None, "pending for a person; no change is made"),
+    ("subscription not found, or swap meal not on the menu", None, "ask the customer; no change is made"),
+    ("approval not answered yet", None,
+     "wait and poll teamchat_get_approval; money never moves before the approval (rules 5 and 6)"),
+    ("a discovery question nobody answered", None,
+     "saved as '(no answer: <error>)' in conversations/; no rule is made from it"),
+]
+
+
+def defaults_lines(rows: list[dict], chosen: dict | None = None) -> list[str]:
+    """'Defaults, one by one': each value or case marked ANSWER (conversation line) or DEFAULT, with why it is safe.
+    `chosen` maps a rule number to the conversation line to show (tools/evidence.py passes the graded run's lines)."""
+    found = dict(chosen or {})
+    for i, (rule, words, who) in enumerate(RULES, 1):
+        if i in found or not words:
+            continue
+        for n, r in enumerate(rows, 1):
+            if all(w.lower() in _answer_text(r.get("answer")).lower() for w in words):
+                found[i] = f"{r.get('person')}, conversations line {n}"
+                break
+    out = ["| value or case | ANSWER or DEFAULT | where it comes from | why it is safe |", "|---|---|---|---|"]
+    for what, rule, why in DEFAULTS:
+        if rule and rule in found:
+            out.append(f"| {what} | ANSWER | rule {rule}: {found[rule]} | {why} |")
+        elif rule:
+            out.append(f"| {what} | DEFAULT | rule {rule}'s sentence not found in this run; earlier value kept | {why} |")
+        else:
+            out.append(f"| {what} | DEFAULT | no answer sets it | {why} |")
+    return out
+
 def write_mold(pid: str, version: str, policy: dict, run_id: str, change_text: str | None = None) -> Path:
     rows = _quotes(pid)
     d = Path("molds") / pid
@@ -96,10 +162,11 @@ def write_mold(pid: str, version: str, policy: dict, run_id: str, change_text: s
             if words and all(w.lower() in txt.lower() for w in words):
                 src = f"{r.get('person')}: \"{txt.strip()[:400]}\""
                 break
-        out += [f"{i}. {rule}", f"   - source: {src}"]
+        out += [f"{i}. {rule}", f"   - source: {src}", f"   - why: {RULE_WHY.get(i, '')}"]
     if change_text:
         out += ["", "## Change order", "", change_text.strip(), "",
                 "Applied: " + "; ".join((policy.get("extra") or {}).get("applied") or [])]
+    out += ["", "## Defaults, one by one", ""] + defaults_lines(rows)
     out += ["", "## Policy values used by the code", "", "```json",
             json.dumps({k: v for k, v in policy.items() if k != "extra"}, indent=2), "```", ""]
     path = d / f"mold-{version}.md"

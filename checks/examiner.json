@@ -106,5 +106,6 @@
       "misses": "allergens written with a different word than the menu uses (e.g. 'groundnut' vs 'peanut')"
     }
   },
-  "not_covered_by_a_check": {}
+  "not_covered_by_a_check": {},
+  "mutation_results": "checks/MUTATION.md (from tools/mutation_check.py): each mutant breaks one rule; 12 of 12 killed by these checks"
 }

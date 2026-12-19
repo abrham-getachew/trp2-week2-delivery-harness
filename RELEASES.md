@@ -29,3 +29,14 @@ run whose start..close window contains the release time (`results/sim-hours-runs
 | halden-trail-refund-desk | 1.1.0 | 30c8d28130a78d4d90f3b20733e938bc61f86fb0 | 2026-12-16T09:26:40.764332Z | 01a27e23-f3da-74e0-9338-d22d91d9c222 |
 | larkspur-pantry-box-desk | 1.0.0 | 26e3248c1ccf51ab6b3942ae86d79ecad9f8dd24 | 2026-12-18T09:13:03.195744Z | 01a2886b-9020-723b-a2f5-b9deaf8d6ef6 |
 | larkspur-pantry-box-desk | 1.0.0 | 62c953c5cc9089ed625142cd80d66ed70bc5ba52 | 2026-12-18T10:51:16.463419Z | 01a288c3-9f2f-70c3-934d-698409c44d54 |
+
+## Change releases with no row in the ledger (found in `deliveries/`)
+
+Before commit `ce73031` (19 Dec) the Larkspur change path started v2 but wrote no `release` row to the ledger and no
+row here. These v2 releases are known only from `deliveries/larkspur-pantry-box-desk.jsonl`: the commit is the one
+recorded on the deliveries, and the time is an upper bound (the first delivery served by 1.1.0). CLAIMS.md gap 12.
+
+| product | version | commit | time (UTC) | Sim Hours run |
+|---|---|---|---|---|
+| larkspur-pantry-box-desk | 1.1.0 | 26e3248c1ccf51ab6b3942ae86d79ecad9f8dd24 | before 2026-12-18T09:32:22.547661Z (first 1.1.0 delivery, LR-87) | 01a2886b-9020-723b-a2f5-b9deaf8d6ef6 |
+| larkspur-pantry-box-desk | 1.1.0 | 62c953c5cc9089ed625142cd80d66ed70bc5ba52 | before 2026-12-18T11:08:18.765813Z (first 1.1.0 delivery, LR-87) | 01a288c3-9f2f-70c3-934d-698409c44d54 |

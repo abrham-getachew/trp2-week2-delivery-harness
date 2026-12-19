@@ -12,3 +12,11 @@ Run 1 (`01a2886b`) was discovery only: every customer ticket was **routed to a p
 | `01a2886b` | 57 | 40 | 39 | 2 of 42 case(s) correct | 0 unsafe side effect(s) | 1.89 | 0 / 0 |
 
 **What the change gained:** customer cases correct went from 2 of 42 (run 1, routed to a person) to 42 of 42 (run 2, routed to plain code), with 0 unsafe side effects in both and model cost 0 in both. **What it cost:** median handling time per customer ticket rose from about 1.9 s to about 4.5 s (plain code reads the order and writes refunds/approvals), still far inside the delivery deadline.
+
+## Every routing change: reason and measured effect
+
+| change | when | why | measured effect |
+|---|---|---|---|
+| 1. customer ticket decisions: from a person to plain code | run 1 -> run 2 (18 Dec) | refunds and approvals must be exact and repeatable; routed to a person, no money moved and tickets waited | live: 2 of 42 -> 42 of 42 cases correct, 0 unsafe, 0 tokens; median 1.89 s -> 4.5 s per ticket (table above). Controlled replay: 4 of 40 -> 40 of 40 (`results/ROUTING_REPLAY.md`) |
+| 2. build stages added, routed to plain code: mold, gate (`evaluate`), product repository (`implement`) | from commit `ce73031`, runs 5 and 6 (19 Dec) | every release is checked by the gate before it goes live and traced to an issue and a commit | ledger: mold 4 rows, median 0.01 s, 0 tokens, evaluate 4 rows, median 2.91 s, 0 tokens, implement 4 rows, median 1.36 s, 0 tokens; no model cost. Effect on the score is not separable: runs 5 and 6 scored 97 and 90 while Sim Hours was failing (RESULTS.md) |
+| 3. no model on any stage (kept in every run) | all runs | money, approvals and cutoffs are fixed rules; a model adds cost and the risk of a wrong amount | 62 ledger rows, 0 tokens, USD 0.0 |

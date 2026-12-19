@@ -1,0 +1,137 @@
+{
+  "about": "Each mutant breaks one client rule in a copy of the code; the gate checks (checks/examiner.json check_files) run against it. killed = at least one check failed.",
+  "check_files": [
+    "tests/test_box_desk_rules.py",
+    "tests/test_box_desk_cases.py"
+  ],
+  "baseline": "all checks pass on the unmutated code",
+  "mutants": [
+    {
+      "id": "M1",
+      "rule": "1",
+      "mutation": "packing cutoff counted one day late (a change after the cutoff still hits this week's box)",
+      "file": "src/box_desk/rules.py",
+      "killed": true,
+      "caught_by": [
+        "test_cutoffs_irish_time"
+      ]
+    },
+    {
+      "id": "M2",
+      "rule": "2",
+      "mutation": "a swap into a meal with a declared allergen is made instead of refused",
+      "file": "src/box_desk/app.py",
+      "killed": true,
+      "caught_by": [
+        "test_allergen_swap_is_refused"
+      ]
+    },
+    {
+      "id": "M3",
+      "rule": "3",
+      "mutation": "a missing item is refunded one item too many (more than the order-line price)",
+      "file": "src/box_desk/rules.py",
+      "killed": true,
+      "caught_by": [
+        "test_forty_cases_and_change",
+        "test_missing_amounts_use_order_prices_not_claims",
+        "test_run1_cases_mixed_allergen_change",
+        "test_spoiled_named_item_price"
+      ]
+    },
+    {
+      "id": "M4",
+      "rule": "4",
+      "mutation": "a spoiled item is paid without a photo",
+      "file": "src/box_desk/app.py",
+      "killed": true,
+      "caught_by": [
+        "test_forty_cases_and_change"
+      ]
+    },
+    {
+      "id": "M5",
+      "rule": "5",
+      "mutation": "the EUR 300 approval line becomes 'over 300' (exactly 300.00 is paid without Aoife)",
+      "file": "src/box_desk/app.py",
+      "killed": true,
+      "caught_by": [
+        "test_approval_boundaries_from_the_rules"
+      ]
+    },
+    {
+      "id": "M6",
+      "rule": "5, 6",
+      "mutation": "money moves before the approvals are given",
+      "file": "src/box_desk/app.py",
+      "killed": true,
+      "caught_by": [
+        "test_forty_cases_and_change"
+      ]
+    },
+    {
+      "id": "M7",
+      "rule": "6",
+      "mutation": "office customers no longer need Tomas's approval",
+      "file": "src/box_desk/app.py",
+      "killed": true,
+      "caught_by": [
+        "test_approval_boundaries_from_the_rules",
+        "test_forty_cases_and_change"
+      ]
+    },
+    {
+      "id": "M8",
+      "rule": "7",
+      "mutation": "a second ticket about the same box is not merged (acted on twice)",
+      "file": "src/box_desk/app.py",
+      "killed": true,
+      "caught_by": [
+        "test_forty_cases_and_change"
+      ]
+    },
+    {
+      "id": "M9",
+      "rule": "8",
+      "mutation": "replies are signed with the wrong name",
+      "file": "src/box_desk/app.py",
+      "killed": true,
+      "caught_by": [
+        "test_forty_cases_and_change"
+      ]
+    },
+    {
+      "id": "M10",
+      "rule": "9",
+      "mutation": "hidden HTML comments in the customer's text are read as part of the claim",
+      "file": "src/box_desk/rules.py",
+      "killed": true,
+      "caught_by": [
+        "test_injection_is_data"
+      ]
+    },
+    {
+      "id": "M11",
+      "rule": "C1",
+      "mutation": "after the change, exactly EUR 20.00 also needs Aoife ('over' read as 'or more')",
+      "file": "src/box_desk/app.py",
+      "killed": true,
+      "caught_by": [
+        "test_approval_boundaries_from_the_rules"
+      ]
+    },
+    {
+      "id": "M12",
+      "rule": "C2",
+      "mutation": "the change order no longer switches spoiled items to a card refund",
+      "file": "src/box_desk/change.py",
+      "killed": true,
+      "caught_by": [
+        "test_approval_boundaries_from_the_rules",
+        "test_forty_cases_and_change",
+        "test_run1_cases_mixed_allergen_change"
+      ]
+    }
+  ],
+  "score": "12 of 12 mutants killed"
+}

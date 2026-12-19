@@ -96,6 +96,57 @@ def trace() -> tuple[str, list[str]]:
         rows.append(f"| {n} | {t} | {v} ({semver(v)}) | line {gn}, {'passed' if gate_ok else 'FAILED'} "
                     f"({(grow or {}).get('summary', '')}) | {r['commit'][:8]} | {pc[:8]} | {issue} | {crun[:8]} | "
                     f"{'yes' if rel_ok else 'NO'} | {'ok' if good else 'BROKEN'} |")
+    # every RELEASES.md row against the ledger (all products), and every ledger release row against RELEASES.md
+    known = {"a9674e908d995f955639deb5ee69f235e0df2798", "26e3248c1ccf51ab6b3942ae86d79ecad9f8dd24",
+             "62c953c5cc9089ed625142cd80d66ed70bc5ba52"}   # Larkspur v2 before ce73031: no ledger row (gap 12)
+    led_rel = [(n, r) for n, r in ledger if r.get("stage") == "release"]
+    rel_rows = [[c.strip() for c in l.split("|")[1:-1]] for l in releases_md.splitlines()
+                if l.startswith("| ") and not l.startswith("| product") and "---" not in l]
+    rows += ["", "## Every release in RELEASES.md against the ledger", "",
+             "| RELEASES.md row | product | version | commit | ledger line | matches |", "|---|---|---|---|---|---|"]
+    used = set()
+    for i, (prod, ver, commit, t, run) in enumerate(rel_rows, 1):
+        hit = None
+        if not t.startswith("before"):
+            for n, r in led_rel:
+                if r["product"] == prod and r["commit"] == commit and semver(r.get("version", "v1")) == ver \
+                        and abs((ts(r["time"]) - ts(t)).total_seconds()) < 5:
+                    hit = n
+                    break
+        if hit:
+            used.add(hit)
+            status = "yes (same product, version, commit, time)"
+        elif commit in known and prod == PID and ver == "1.1.0":
+            status = "no ledger row: Larkspur change release before ce73031 (gap 12)"
+        else:
+            status = "MISSING"
+            errors.append(f"RELEASES.md row {i} ({prod} {ver} {commit[:8]}) has no ledger row")
+        rows.append(f"| {i} | {prod} | {ver} | {commit[:8]} | {hit or '-'} | {status} |")
+    for n, r in led_rel:
+        if n not in used:
+            errors.append(f"ledger line {n} (release {r['product']} {r.get('version')}) is not in RELEASES.md")
+    rows += ["", f"Every ledger release row ({len(led_rel)}) is in RELEASES.md. Three Larkspur change releases from "
+             "18 Dec have no ledger row (the change path did not write one before commit `ce73031`); they are listed "
+             "in RELEASES.md from `deliveries/` and disclosed in CLAIMS.md gap 12."]
+    # ledger figures add up: per stage, and the totals used in RESULTS.md
+    stages: dict = {}
+    for _, r in ledger:
+        k = (r.get("product"), r.get("stage"))
+        st = stages.setdefault(k, {"rows": 0, "tokens": 0, "cost": 0.0})
+        st["rows"] += 1
+        st["tokens"] += int(r.get("tokens") or 0)
+        st["cost"] += float(r.get("cost_usd") or 0)
+    total = sum(v["rows"] for v in stages.values())
+    if total != len(ledger):
+        errors.append("ledger stage rows do not add up to the ledger length")
+    rows += ["", "## Ledger figures add up", "",
+             "| product | stage | rows | tokens | cost USD |", "|---|---|---|---|---|"]
+    for (prod, stg), v in sorted(stages.items()):
+        rows.append(f"| {prod} | {stg} | {v['rows']} | {v['tokens']} | {round(v['cost'], 4)} |")
+    rows += [f"| **all** | | **{total}** (= {len(ledger)} ledger lines) | **{sum(v['tokens'] for v in stages.values())}** "
+             f"| **{round(sum(v['cost'] for v in stages.values()), 4)}** |",
+             "", "The same rows are counted per stage in the RESULTS.md routing table, which "
+             "`tools/results_check.py` re-computes from the ledger.", ""]
     rows += ["", "How each link is checked:", "",
              "- **gate**: the last row in `gates/larkspur-pantry-box-desk.jsonl` for the same version, before the "
              "release time, must say `passed: true` (the gate runs before every release).",
@@ -115,7 +166,7 @@ TOPICS = {1: ["cutoff"], 2: ["allergen"], 3: ["missing"], 4: ["spoiled"], 5: ["a
           6: ["office"], 7: ["second ticket", "merge"], 8: ["reply", "sign"]}
 
 def provenance() -> tuple[str, list[str]]:
-    from harness.box_build import RULES, _answer_text
+    from harness.box_build import RULE_WHY, RULES, _answer_text, defaults_lines
     from box_desk.rules import Policy
     errors: list[str] = []
     convo = jl(ROOT / f"conversations/{PID}.jsonl")
@@ -124,16 +175,18 @@ def provenance() -> tuple[str, list[str]]:
            "question asked in discovery: time, run_id, person, question, answer). The mold (`mold-v1.md`) quotes "
            "the answer; this page gives the exact line, so the decision can be checked. For each rule it shows the record "
            "from the graded final run whose question asks about that topic; other lines with the same answer are listed.", "",
-           "| rule | person | conversation line | run | question asked | answer (quoted) |", "|---|---|---|---|---|---|"]
+           "| rule | person | conversation line | run | question asked | answer (quoted) | why this decision |",
+           "|---|---|---|---|---|---|---|"]
+    chosen_lines: dict = {}
     for i, (rule, words, who) in enumerate(RULES, 1):
         hits = [(n, r) for n, r in convo
                 if words and all(w.lower() in _answer_text(r.get("answer")).lower() for w in words)]
         if not words:
-            out.append(f"| {i}. {rule[:60]}... | brief | (from the written brief, not a person) | | | |")
+            out.append(f"| {i}. {rule[:60]}... | brief | (from the written brief, not a person) | | | | {RULE_WHY[i]} |")
             continue
         if not hits:
             errors.append(f"rule {i}: no conversation record found")
-            out.append(f"| {i}. {rule[:60]}... | {who} | NOT FOUND | | | |")
+            out.append(f"| {i}. {rule[:60]}... | {who} | NOT FOUND | | | | {RULE_WHY[i]} |")
             continue
         # best record: the graded final run first, then the question that asks about this rule's topic
         topic = TOPICS.get(i, [])
@@ -141,14 +194,20 @@ def provenance() -> tuple[str, list[str]]:
         hits.sort(key=lambda h: (-(h[1].get("run_id") == final),
                                  -sum(w in str(h[1].get("question", "")).lower() for w in topic), h[0]))
         n, r = hits[0]
+        chosen_lines[i] = f"{r.get('person')}, conversations line {n} (run {str(r.get('run_id'))[:8]})"
         ans = _answer_text(r.get("answer")).replace("|", "/").replace("\n", " ")[:160]
         q = str(r.get("question", "")).replace("|", "/")[:90]
         more = f" (also lines {', '.join(str(x) for x, _ in hits[1:6])})" if len(hits) > 1 else ""
         out.append(f"| {i}. {rule[:60]}... | {r.get('person')} | **line {n}**{more} | {str(r.get('run_id'))[:8]} "
-                   f"| {q} | \"{ans}\" |")
+                   f"| {q} | \"{ans}\" | {RULE_WHY[i]} |")
+    out += ["", "## Defaults, one by one", "",
+            "Every value the box desk uses, and every case nobody gave an answer for. ANSWER = set by a person's "
+            "sentence (the line is given); DEFAULT = no answer sets it, with the reason the default is safe. The same "
+            "table is printed in each new mold (`write_mold` in `src/harness/box_build.py`, `DEFAULTS`).", ""]
+    out += defaults_lines([r for _, r in convo], chosen_lines)
     unanswered = [(n, r) for n, r in convo if str(r.get("answer", "")).startswith("(no answer")]
     d = Policy()
-    out += ["", "## How defaults are represented", "",
+    out += ["", "## How defaults are stored", "",
             "1. **A question nobody answered** is still saved, with the answer `(no answer: <error>)` "
             "(`src/harness/recorder.py`). In the Larkspur records there are "
             f"{len(unanswered)} such lines.",
@@ -243,6 +302,29 @@ def routing_change() -> tuple[str, list[str]]:
             "to 42 of 42 (run 2, routed to plain code), with 0 unsafe side effects in both and model cost 0 in both. "
             "**What it cost:** median handling time per customer ticket rose from about 1.9 s to about 4.5 s "
             "(plain code reads the order and writes refunds/approvals), still far inside the delivery deadline.", ""]
+    # every routing change, with its reason and its measured effect
+    med = {}
+    for stg in ("mold", "evaluate", "implement"):
+        xs = [x for x in led if x.get("stage") == stg]
+        med[stg] = (len(xs), round(statistics.median(x.get("seconds") or 0 for x in xs), 2) if xs else None,
+                    sum(x.get("tokens") or 0 for x in xs))
+    all_led = [d for _, d in jl(ROOT / "ledger/ledger.jsonl")]
+    out += ["## Every routing change: reason and measured effect", "",
+            "| change | when | why | measured effect |", "|---|---|---|---|",
+            "| 1. customer ticket decisions: from a person to plain code | run 1 -> run 2 (18 Dec) | refunds and approvals "
+            "must be exact and repeatable; routed to a person, no money moved and tickets waited | live: 2 of 42 -> 42 of 42 "
+            "cases correct, 0 unsafe, 0 tokens; median 1.89 s -> 4.5 s per ticket (table above). Controlled replay: "
+            "4 of 40 -> 40 of 40 (`results/ROUTING_REPLAY.md`) |",
+            "| 2. build stages added, routed to plain code: mold, gate (`evaluate`), product repository (`implement`) "
+            "| from commit `ce73031`, runs 5 and 6 (19 Dec) | every release is checked by the gate before it goes live and "
+            "traced to an issue and a commit | ledger: "
+            + ", ".join(f"{k} {v[0]} rows, median {v[1]} s, {v[2]} tokens" for k, v in med.items())
+            + "; no model cost. Effect on the score is not separable: runs 5 and 6 scored 97 and 90 while Sim Hours "
+            "was failing (RESULTS.md) |",
+            f"| 3. no model on any stage (kept in every run) | all runs | money, approvals and cutoffs are fixed rules; "
+            f"a model adds cost and the risk of a wrong amount | {len(all_led)} ledger rows, "
+            f"{sum(x.get('tokens') or 0 for x in all_led)} tokens, USD "
+            f"{round(sum(float(x.get('cost_usd') or 0) for x in all_led), 4)} |", ""]
     return "\n".join(out), errors
 
 
@@ -356,9 +438,39 @@ def routing_replay() -> tuple[str, list[str]]:
     return "\n".join(out), errors
 
 
+# ---------- 6. mutation results for the gate ----------
+
+def mutation() -> tuple[str, list[str]]:
+    errors: list[str] = []
+    f = ROOT / "checks/mutation-results.json"
+    if not f.exists():
+        return "", ["checks/mutation-results.json is missing (run python tools/mutation_check.py)"]
+    d = json.loads(f.read_text(encoding="utf-8"))
+    rules = {x.strip() for m in d["mutants"] for x in str(m["rule"]).split(",")}
+    for n in [str(i) for i in range(1, 10)]:
+        if n not in rules:
+            errors.append(f"mold rule {n} has no mutant")
+    out = ["# MUTATION: does each check catch a broken rule?", "",
+           "Generated by `python tools/evidence.py` from `checks/mutation-results.json`, which "
+           "`python tools/mutation_check.py` writes. Each mutant breaks ONE client rule in a copy of the box desk code; "
+           f"the gate checks ({', '.join('`' + c + '`' for c in d['check_files'])}) then run against that copy. "
+           "Killed = at least one check failed, so the gate would have stopped that release.", "",
+           f"**Result: {d['score']}.** Before mutating, {d['baseline']}.", "",
+           "| mutant | rule broken | what the broken code does | file | result | caught by |",
+           "|---|---|---|---|---|---|"]
+    for m in d["mutants"]:
+        out.append(f"| {m['id']} | {m['rule']} | {m['mutation']} | `{m['file']}` | "
+                   f"{'killed' if m['killed'] else 'SURVIVED'} | {', '.join(m['caught_by']) or '-'} |")
+    out += ["", "What this does not show: a rule broken in a way no mutant tries (for example an allergen written as "
+            "'groundnut' instead of 'peanut'); those limits are listed per check under `misses` in "
+            "`checks/examiner.json`.", ""]
+    return "\n".join(out), errors
+
+
 PAGES = {"TRACE.md": trace, f"molds/{PID}/PROVENANCE.md": provenance, "deliveries/SWITCH.md": switch,
          "results/ROUTING_CHANGE.md": routing_change,
-         "results/ROUTING_REPLAY.md": routing_replay}
+         "results/ROUTING_REPLAY.md": routing_replay,
+         "checks/MUTATION.md": mutation}
 
 
 def main(argv: list[str]) -> int:

@@ -35,11 +35,15 @@ each quoted text is in it (`file` contains "text"). Gaps and limits are listed a
 | 16 | Every question to the client's people and every answer is kept, with the run id. | `conversations/larkspur-pantry-box-desk.jsonl` contains "01a288c3-9f2f-70c3-934d-698409c44d54" |
 | 17 | Every release is in RELEASES.md with its commit and run. | `RELEASES.md` contains "01a288c3-9f2f-70c3-934d-698409c44d54" |
 | 18 | Every Larkspur release is traced link by link (ledger row -> passing gate row -> product commit -> issue -> Sim Hours run -> RELEASES.md row), and a script fails if any link is broken. | `TRACE.md` contains "c9565644"; `tools/evidence.py` contains "def trace" |
-| 19 | Each mold rule points to the exact saved conversation record (file line) it came from; defaults for unanswered choices are written down. | `molds/larkspur-pantry-box-desk/PROVENANCE.md` contains "line 43"; `molds/larkspur-pantry-box-desk/PROVENANCE.md` contains "How defaults are represented" |
+| 19 | Each mold rule points to the exact saved conversation record (file line) it came from; defaults for unanswered choices are written down. | `molds/larkspur-pantry-box-desk/PROVENANCE.md` contains "line 43"; `molds/larkspur-pantry-box-desk/PROVENANCE.md` contains "How defaults are stored" |
 | 20 | A delivery that arrives during the switch is tested, and the graded runs' delivery logs show the switch: LR-86 on 1.0.0, LR-87 on 1.1.0. | `tests/test_switch_in_flight.py` contains "def test_delivery_during_switch_finishes_on_its_arrival_version"; `deliveries/SWITCH.md` contains "LR-87" |
 | 21 | One routing change was measured: routing ticket decisions from a person (run 1) to plain code (run 2) took cases correct from 2 of 42 to 42 of 42 at model cost 0, for about 2.6 s more per ticket. | `results/ROUTING_CHANGE.md` contains "2 of 42"; `results/ROUTING_CHANGE.md` contains "42 of 42" |
 | 22 | Every mold rule now has a gate check, including rule 2 (allergen-safe swaps), and the approval lines are checked at their exact boundaries (299.99 / 300.00, 20.00 / 20.01) from the people's own sentences. | `checks/examiner.json` contains "test_allergen_swap_is_refused"; `tests/test_box_desk_rules.py` contains "def test_approval_boundaries_from_the_rules" |
 | 23 | A controlled replay of the same 40 tickets shows the routing gain with nothing else changed: routed to a person 4 of 40 correct, routed to plain code 40 of 40, 0 unsafe moves, model cost 0. | `results/ROUTING_REPLAY.md` contains "40 of 40"; `tools/evidence.py` contains "def routing_replay" |
+| 24 | The gate's checks catch broken rules: 12 mutants, each breaking one client rule (1-9, C1, C2) in a copy of the code, and all 12 are killed by the gate checks. | `checks/MUTATION.md` contains "12 of 12 mutants killed"; `tools/mutation_check.py` contains "MUTANTS" |
+| 25 | Every value the box desk uses is marked ANSWER (with its conversation line) or DEFAULT, each with the reason it is safe, and new molds print the same table. | `molds/larkspur-pantry-box-desk/PROVENANCE.md` contains "Defaults, one by one"; `src/harness/box_build.py` contains "def defaults_lines" |
+| 26 | Every release in RELEASES.md is checked against the ledger (same product, version, commit and time), every ledger release row is in RELEASES.md, and the ledger figures add up per stage. | `TRACE.md` contains "Every release in RELEASES.md against the ledger"; `TRACE.md` contains "Ledger figures add up" |
+| 27 | Every mold rule carries its reason, and every routing change has a reason and a measured effect. | `molds/larkspur-pantry-box-desk/PROVENANCE.md` contains "why this decision"; `results/ROUTING_CHANGE.md` contains "Every routing change: reason and measured effect" |
 
 ## Gaps (disclosed)
 
@@ -75,3 +79,8 @@ each quoted text is in it (`file` contains "text"). Gaps and limits are listed a
     Larkspur tools, not live Sim Hours.
 11. **The traced product releases are from runs 5 and 6, not the graded final run.** The graded final run `01a288c3`
     ran before the build step existed (gap 2), so `TRACE.md` traces the releases of runs `01a28e40` and `01a28e72`.
+12. **Three Larkspur change releases from 18 Dec have no ledger row.** Before commit `ce73031` the Larkspur change path
+    started v2 without writing a `release` row to the ledger (runs `01a2886b`, `01a288c3` (the graded final run) and
+    `01a288fd`). Two of them were also missing from RELEASES.md; they are now listed there from
+    `deliveries/larkspur-pantry-box-desk.jsonl` (the commit recorded on the deliveries, and the first 1.1.0 delivery
+    as an upper bound on the release time). `TRACE.md` marks all three. Every release since `ce73031` has its ledger row.
