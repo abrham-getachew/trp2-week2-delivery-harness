@@ -175,6 +175,8 @@ async def _finish_later(app, kind, payload, virtual_now, request_id) -> None:
 
 
 def _log_delivery(product_id, request_id, kind, result, seconds, virtual_now) -> None:
+    if (store.get("products", product_id) or {}).get("synthetic"):
+        return                    # Sim Hours contract checks (synthetic world) are not client traffic
     Path("deliveries").mkdir(exist_ok=True)
     with open(Path("deliveries") / f"{product_id}.jsonl", "a") as f:
         f.write(json.dumps({"time": datetime.utcnow().isoformat() + "Z", "virtual_now": virtual_now,

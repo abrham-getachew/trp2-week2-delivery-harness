@@ -1,7 +1,12 @@
 # TRP2 Week 2 — Delivery Harness (Abrham Getachew)
 
 A delivery harness that implements **Sim Hours Factory contract v1**.
-Week 2 interim: it runs the **Halden Trail refund desk**.
+It has run two clients: the **Halden Trail refund desk** (Wednesday interim, graded run 100) and the
+**Larkspur Pantry box desk** (Friday final, best graded run 98).
+
+Start here: **DESIGN.md** (how it works, where the checks live), **RESULTS.md** (every run, checked against the
+records), **CLAIMS.md** (each claim and the file behind it, plus the gaps). `python tools/results_check.py` checks
+RESULTS.md and CLAIMS.md against `results/`, `deliveries/`, `ledger/` and `RELEASES.md`.
 
 ## How it works (short)
 
@@ -20,7 +25,14 @@ Week 2 interim: it runs the **Halden Trail refund desk**.
 - **Records:** `ledger/ledger.jsonl` (each stage), `conversations/` (questions and answers),
   `deliveries/` (each delivery, with the version that served it), `RELEASES.md`.
 
-## Two paths behind the front door
+## Larkspur box desk (Friday)
+
+- `src/box_desk/`: rules in plain code (`rules.py`), the change-order parser (`change.py`), the app (`app.py`).
+- Build step per release (`src/harness/box_build.py`): mold with sources -> gate (`tests/test_box_desk_*.py`)
+  -> product repository under the harness's own git identity -> release. Start with `$env:HARNESS_MODE="box"`
+  (or leave it unset: `larkspur` picks `box` automatically).
+
+## Paths behind the front door
 
 - **builtin** (Halden Trail, Wednesday): the hand-written refund desk in `src/refund_desk/`.
 - **build** (any new client, Friday): `src/harness/builder.py`:

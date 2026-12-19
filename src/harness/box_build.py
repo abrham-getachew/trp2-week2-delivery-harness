@@ -165,7 +165,8 @@ def product_repo(pid: str, version: str, run_id: str, mold: Path, change_text: s
     keep = Path("products") / pid
     keep.mkdir(parents=True, exist_ok=True)
     shutil.copy(issues, keep / "ISSUES.md")
-    log_txt = repo.git("log", "--format=%H | %an <%ae> | %ad | %s", "--date=iso", check=False)
+    log_txt = subprocess.run(["git", "log", "--format=%H | %an <%ae> | %ad | %s", "--date=iso"], cwd=repo.dir,
+                             capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
     (keep / "COMMITS.md").write_text("# Commits in the product repository (newest first)\n\n"
                                      "sha | author (the harness's own identity) | date | message\n\n" +
                                      "\n".join(f"- {l}" for l in log_txt.splitlines()) + "\n", encoding="utf-8")
