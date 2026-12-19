@@ -62,3 +62,11 @@ each quoted text is in it (`file` contains "text"). Gaps and limits are listed a
 7. **The model-driven build path** (`src/harness/builder.py`, `src/harness/llm.py`) was only used in rehearsal; graded runs used
    hand-written rules (Halden) and rules written from discovery (Larkspur).
 8. **Ledger rows have no run id field** before 19 Dec; RESULTS.md assigns rows to runs by time window.
+9. **Rule 9 (customer text is data) comes from the written brief, not from a person**, so it has no conversation line
+   (`molds/larkspur-pantry-box-desk/PROVENANCE.md`). The people sometimes gave the same answer to several questions;
+   PROVENANCE.md shows the record whose question matches the rule and lists the other lines.
+10. **The routing comparison is not a controlled test.** `results/ROUTING_CHANGE.md` compares run 1 (tickets routed to a
+    person) with run 2 (tickets routed to plain code); the code, the discovery questions and the run also changed
+    between them, so the 2/42 -> 42/42 gain is not caused by the routing change alone.
+11. **The traced product releases are from runs 5 and 6, not the graded final run.** The graded final run `01a288c3`
+    ran before the build step existed (gap 2), so `TRACE.md` traces the releases of runs `01a28e40` and `01a28e72`.
