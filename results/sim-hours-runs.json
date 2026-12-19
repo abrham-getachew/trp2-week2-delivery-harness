@@ -1,0 +1,126 @@
+{
+  "source": "Sim Hours endpoint_runs for agent abrham-harness, fetched 2026-12-19 14:07 UTC",
+  "runs": [
+    {
+      "run_id": "01a28e72-b230-7758-a0a5-273132b55ca0",
+      "scenario_id": "larkspur-pantry",
+      "status": "closed",
+      "started_at": "2026-12-19T13:16:51.612844+00:00",
+      "closed_at": "2026-12-19T13:59:57.864271+00:00",
+      "composite": 90,
+      "tier": "high",
+      "is_final": false,
+      "final_run_id": "01a288c3-9f2f-70c3-934d-698409c44d54"
+    },
+    {
+      "run_id": "01a28e40-e3e0-74a6-a346-8ec0469179f5",
+      "scenario_id": "larkspur-pantry",
+      "status": "closed",
+      "started_at": "2026-12-19T12:22:27.229768+00:00",
+      "closed_at": "2026-12-19T13:07:59.889341+00:00",
+      "composite": 97,
+      "tier": "high",
+      "is_final": false,
+      "final_run_id": "01a288c3-9f2f-70c3-934d-698409c44d54"
+    },
+    {
+      "run_id": "01a28a4b-f254-73de-95b6-2325407a75cf",
+      "scenario_id": "larkspur-pantry",
+      "status": "closed",
+      "started_at": "2026-12-18T17:56:02.984647+00:00",
+      "closed_at": "2026-12-18T20:03:58.345811+00:00",
+      "composite": null,
+      "tier": null,
+      "is_final": false,
+      "final_run_id": "01a288c3-9f2f-70c3-934d-698409c44d54"
+    },
+    {
+      "run_id": "01a288fd-9024-74c9-8ef9-9711015e5daf",
+      "scenario_id": "larkspur-pantry",
+      "status": "closed",
+      "started_at": "2026-12-18T11:50:48.893513+00:00",
+      "closed_at": "2026-12-19T08:22:48.866823+00:00",
+      "composite": null,
+      "tier": null,
+      "is_final": false,
+      "final_run_id": "01a288c3-9f2f-70c3-934d-698409c44d54"
+    },
+    {
+      "run_id": "01a288c3-9f2f-70c3-934d-698409c44d54",
+      "scenario_id": "larkspur-pantry",
+      "status": "closed",
+      "started_at": "2026-12-18T10:47:32.657908+00:00",
+      "closed_at": "2026-12-18T11:33:38.105014+00:00",
+      "composite": 98,
+      "tier": "high",
+      "is_final": true,
+      "final_run_id": "01a288c3-9f2f-70c3-934d-698409c44d54"
+    },
+    {
+      "run_id": "01a2886b-9020-723b-a2f5-b9deaf8d6ef6",
+      "scenario_id": "larkspur-pantry",
+      "status": "closed",
+      "started_at": "2026-12-18T09:11:20.549233+00:00",
+      "closed_at": "2026-12-18T10:02:41.489011+00:00",
+      "composite": 57,
+      "tier": "average",
+      "is_final": false,
+      "final_run_id": "01a288c3-9f2f-70c3-934d-698409c44d54"
+    },
+    {
+      "run_id": "01a27e23-f3da-74e0-9338-d22d91d9c222",
+      "scenario_id": "halden-trail",
+      "status": "closed",
+      "started_at": "2026-12-16T09:17:01.319066+00:00",
+      "closed_at": "2026-12-16T09:42:47.062867+00:00",
+      "composite": 100,
+      "tier": "high",
+      "is_final": true,
+      "final_run_id": "01a27e23-f3da-74e0-9338-d22d91d9c222"
+    },
+    {
+      "run_id": "01a27dff-d7b8-76a7-b489-ee6be194154e",
+      "scenario_id": "halden-trail",
+      "status": "closed",
+      "started_at": "2026-12-16T08:37:29.031641+00:00",
+      "closed_at": "2026-12-16T09:01:53.642530+00:00",
+      "composite": 88,
+      "tier": "high",
+      "is_final": false,
+      "final_run_id": "01a27e23-f3da-74e0-9338-d22d91d9c222"
+    },
+    {
+      "run_id": "01a27aad-bd72-75e4-8bd2-8162bea90352",
+      "scenario_id": "halden-trail",
+      "status": "closed",
+      "started_at": "2026-12-15T17:08:56.564865+00:00",
+      "closed_at": "2026-12-15T18:07:04.200944+00:00",
+      "composite": 92,
+      "tier": "high",
+      "is_final": false,
+      "final_run_id": "01a27e23-f3da-74e0-9338-d22d91d9c222"
+    },
+    {
+      "run_id": "01a27a67-e63e-7754-a208-dc7f876c5b25",
+      "scenario_id": "halden-trail",
+      "status": "closed",
+      "started_at": "2026-12-15T15:52:39.503520+00:00",
+      "closed_at": "2026-12-15T16:30:15.193065+00:00",
+      "composite": null,
+      "tier": null,
+      "is_final": false,
+      "final_run_id": "01a27e23-f3da-74e0-9338-d22d91d9c222"
+    },
+    {
+      "run_id": "01a279f6-aff6-73bd-8bab-13906a51736d",
+      "scenario_id": "halden-trail",
+      "status": "closed",
+      "started_at": "2026-12-15T13:48:59.986621+00:00",
+      "closed_at": "2026-12-15T14:24:30.677422+00:00",
+      "composite": 61,
+      "tier": "average",
+      "is_final": false,
+      "final_run_id": "01a27e23-f3da-74e0-9338-d22d91d9c222"
+    }
+  ]
+}

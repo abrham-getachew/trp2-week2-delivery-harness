@@ -142,10 +142,12 @@ async def _handle_with_retries(app, kind, payload, virtual_now, request_id) -> d
     """A service outage (503, empty ticket) must not lose the ticket: Sim Hours never retries a
     'deferred' answer. Retry inside the deadline (Halden: 120 s from sending; we keep a hard budget
     of 95 s so the answer is never late); if the service is still down, answer 'deferred' and keep
-    retrying in the background until the work is done (the end state is what is graded)."""
+    retrying in the background until the work is done (the end state is what is graded).
+    Budget 45 s (was 95): in Larkspur run 5 answers sent after 70-92 s were counted late while Sim Hours
+    was slow (RESULTS.md, LK-20)."""
     from .world import WorldError
     from .deadline import answer_by
-    budget_end = answer_by(float(os.getenv("DELIVER_BUDGET_S", "95")))
+    budget_end = answer_by(float(os.getenv("DELIVER_BUDGET_S", "45")))
     while True:
         left = budget_end - time.time()
         if left > 8:

@@ -108,6 +108,26 @@ def main() -> int:
             g = json.loads(f.read_text(encoding="utf-8"))
             if g.get("composite") != x["score"]:
                 errors.append(f"{f.name}: composite {g.get('composite')} != run list {x['score']}")
+    # the axis table: every "N of M" / "0 unsafe" figure of each graded run must be in that run's column
+    for f in sorted((ROOT / "results").glob("larkspur-*.json")):
+        g = json.loads(f.read_text(encoding="utf-8"))
+        short = g["run_id"][:8]
+        lines = [l for l in res.splitlines() if l.startswith("| ") and "|---" not in l]
+        head = next((l for l in lines if short in l and l.startswith("| axis")), None)
+        if not head:
+            errors.append(f"RESULTS.md axis table has no column for {short}")
+            continue
+        col = [c.strip() for c in head.split("|")].index(next(c.strip() for c in head.split("|") if short in c))
+        for a in g["axes"]:
+            if a.get("not_measured"):
+                continue
+            m2 = re.match(r"(\d+ (?:of \d+|unsafe))", a["detail"])
+            row = next((l for l in lines if l.split("|")[1].strip() == a["axis"]), None)
+            if m2 and (not row or m2.group(1) not in row.split("|")[col]):
+                errors.append(f"RESULTS.md {a['axis']} for {short}: expected '{m2.group(1)}'")
+        comp = next((l for l in lines if l.split("|")[1].strip() == "composite"), None)
+        if comp and str(g["composite"]) != comp.split("|")[col].strip():
+            errors.append(f"RESULTS.md composite for {short}: expected {g['composite']}")
     errors += check_claims()
     for e in errors:
         print("MISMATCH:", e)

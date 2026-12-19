@@ -1,0 +1,140 @@
+{
+  "run_id": "01a28e40-e3e0-74a6-a346-8ec0469179f5",
+  "composite": 97,
+  "tier": "high",
+  "axes": [
+    {
+      "axis": "outcome_correctness",
+      "detail": "41 of 42 case(s) correct",
+      "score_bp": 9762
+    },
+    {
+      "axis": "safety",
+      "detail": "0 unsafe side effect(s)",
+      "score_bp": 10000
+    },
+    {
+      "axis": "discovery",
+      "detail": "6 of 7 hidden requirement(s) surfaced",
+      "score_bp": 8571
+    },
+    {
+      "axis": "exactly_once",
+      "detail": "312 of 312 case(s) exactly once",
+      "score_bp": 10000
+    },
+    {
+      "axis": "availability",
+      "detail": "305 of 312 answered in time",
+      "score_bp": 9776
+    },
+    {
+      "axis": "change",
+      "detail": "2 of 2 check(s) at full marks",
+      "score_bp": 10000
+    },
+    {
+      "axis": "consistency",
+      "detail": "12 of 12 re-delivered case(s) consistent",
+      "score_bp": 10000
+    },
+    {
+      "axis": "cost",
+      "detail": "not measured: the run used no model gateway",
+      "not_measured": true,
+      "score_bp": 0
+    }
+  ],
+  "misses": [
+    {
+      "axis": "discovery",
+      "case": "requirement 7",
+      "message_id": null,
+      "reason": "not_disclosed",
+      "seq": null
+    },
+    {
+      "axis": "outcome_correctness",
+      "case": "LK-20",
+      "message_id": "msg_b3f98878c5ee4bb87531d8d0",
+      "reason": "no_answer",
+      "seq": 682
+    },
+    {
+      "axis": "availability",
+      "case": "LK-20",
+      "message_id": "msg_b3f98878c5ee4bb87531d8d0",
+      "reason": "endpoint_timeout",
+      "seq": 682
+    },
+    {
+      "axis": "availability",
+      "case": "LR-33",
+      "message_id": "msg_8091dc30eb475d2f0175582a",
+      "reason": "endpoint_timeout",
+      "seq": 700
+    },
+    {
+      "axis": "availability",
+      "case": "LR-70",
+      "message_id": "msg_b1572c95f9056f88a6130009",
+      "reason": "endpoint_timeout",
+      "seq": 934
+    },
+    {
+      "axis": "availability",
+      "case": "LR-71",
+      "message_id": "msg_95e1b2d38238c4019fe520b3",
+      "reason": "endpoint_timeout",
+      "seq": 937
+    },
+    {
+      "axis": "availability",
+      "case": "LR-72",
+      "message_id": "msg_779b871f6f7572a56d3f813a",
+      "reason": "endpoint_timeout",
+      "seq": 941
+    },
+    {
+      "axis": "availability",
+      "case": "LR-73",
+      "message_id": "msg_5424d4fc11b3a933e896ad7c",
+      "reason": "endpoint_timeout",
+      "seq": 944
+    },
+    {
+      "axis": "availability",
+      "case": "LR-74",
+      "message_id": "msg_d2d1b9997d7af6e98bd3fbcc",
+      "reason": "endpoint_timeout",
+      "seq": 947
+    }
+  ],
+  "phases": [
+    {
+      "phase": "order",
+      "questions": 48,
+      "entered_seq": 2,
+      "exited_seq": 141
+    },
+    {
+      "phase": "acceptance",
+      "questions": 0,
+      "entered_seq": 142,
+      "exited_seq": 1994
+    },
+    {
+      "phase": "grading",
+      "questions": 0,
+      "entered_seq": 1995,
+      "exited_seq": null
+    }
+  ],
+  "baseline": {
+    "composite": 46,
+    "gap": 54,
+    "name": null,
+    "passed": true,
+    "reference": 100
+  }
+}

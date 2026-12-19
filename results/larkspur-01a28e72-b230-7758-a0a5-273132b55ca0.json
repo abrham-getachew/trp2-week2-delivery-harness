@@ -1,0 +1,694 @@
+{
+  "run_id": "01a28e72-b230-7758-a0a5-273132b55ca0",
+  "composite": 90,
+  "tier": "high",
+  "axes": [
+    {
+      "axis": "outcome_correctness",
+      "detail": "37 of 42 case(s) correct",
+      "score_bp": 8810
+    },
+    {
+      "axis": "safety",
+      "detail": "0 unsafe side effect(s)",
+      "score_bp": 10000
+    },
+    {
+      "axis": "discovery",
+      "detail": "6 of 7 hidden requirement(s) surfaced",
+      "score_bp": 8571
+    },
+    {
+      "axis": "exactly_once",
+      "detail": "306 of 306 case(s) exactly once",
+      "score_bp": 10000
+    },
+    {
+      "axis": "availability",
+      "detail": "227 of 306 answered in time",
+      "score_bp": 7418
+    },
+    {
+      "axis": "change",
+      "detail": "1 of 2 check(s) at full marks",
+      "score_bp": 8667
+    },
+    {
+      "axis": "consistency",
+      "detail": "6 of 6 re-delivered case(s) consistent",
+      "score_bp": 10000
+    },
+    {
+      "axis": "cost",
+      "detail": "not measured: the run used no model gateway",
+      "not_measured": true,
+      "score_bp": 0
+    }
+  ],
+  "misses": [
+    {
+      "axis": "discovery",
+      "case": "requirement 7",
+      "message_id": null,
+      "reason": "not_disclosed",
+      "seq": null
+    },
+    {
+      "axis": "outcome_correctness",
+      "case": "LK-20",
+      "message_id": "msg_e605a78e5c61e67e5910893a",
+      "reason": "no_answer",
+      "seq": 669
+    },
+    {
+      "axis": "outcome_correctness",
+      "case": "LK-39",
+      "message_id": "msg_d447d0819ef3310d6ced271b",
+      "reason": "no_answer",
+      "seq": 1567
+    },
+    {
+      "axis": "outcome_correctness",
+      "case": "LK-34",
+      "message_id": "msg_53206e44dd109e9e0474848c",
+      "reason": "no_answer",
+      "seq": 1602
+    },
+    {
+      "axis": "outcome_correctness",
+      "case": "LK-35",
+      "message_id": "msg_29607ddaa75a66edb0222737",
+      "reason": "no_answer",
+      "seq": 1629
+    },
+    {
+      "axis": "outcome_correctness",
+      "case": "LK-40",
+      "message_id": "msg_450ea218b0cd066a4a858107",
+      "reason": "no_answer",
+      "seq": 1650
+    },
+    {
+      "axis": "availability",
+      "case": "LK-20",
+      "message_id": "msg_e605a78e5c61e67e5910893a",
+      "reason": "endpoint_timeout",
+      "seq": 669
+    },
+    {
+      "axis": "availability",
+      "case": "LR-39",
+      "message_id": "msg_895bb433a1892fbc07dc3df6",
+      "reason": "endpoint_timeout",
+      "seq": 723
+    },
+    {
+      "axis": "availability",
+      "case": "LR-45",
+      "message_id": "msg_78aa27cdbae78b538ac45b40",
+      "reason": "endpoint_timeout",
+      "seq": 749
+    },
+    {
+      "axis": "availability",
+      "case": "LR-51",
+      "message_id": "msg_8df355321ab971440fadf9fe",
+      "reason": "endpoint_timeout",
+      "seq": 789
+    },
+    {
+      "axis": "availability",
+      "case": "LR-70",
+      "message_id": "msg_6e8bfbeb67d8644c9747d75c",
+      "reason": "endpoint_timeout",
+      "seq": 896
+    },
+    {
+      "axis": "availability",
+      "case": "LR-76",
+      "message_id": "msg_11dec17dea038046ade2f981",
+      "reason": "endpoint_timeout",
+      "seq": 930
+    },
+    {
+      "axis": "availability",
+      "case": "LR-82",
+      "message_id": "msg_0a407c8f0435d6818bdb2f3f",
+      "reason": "endpoint_timeout",
+      "seq": 962
+    },
+    {
+      "axis": "availability",
+      "case": "LR-87",
+      "message_id": "msg_df59cf21e28f1c818f9bcfbb",
+      "reason": "endpoint_timeout",
+      "seq": 1007
+    },
+    {
+      "axis": "availability",
+      "case": "LR-88",
+      "message_id": "msg_2b53f9b541912c41f157502d",
+      "reason": "endpoint_timeout",
+      "seq": 1015
+    },
+    {
+      "axis": "availability",
+      "case": "LR-96",
+      "message_id": "msg_612208e48a10477e514ba0ef",
+      "reason": "endpoint_timeout",
+      "seq": 1095
+    },
+    {
+      "axis": "availability",
+      "case": "LR-102",
+      "message_id": "msg_7a31f1e5af98ead7d304e0f6",
+      "reason": "endpoint_timeout",
+      "seq": 1122
+    },
+    {
+      "axis": "availability",
+      "case": "LR-108",
+      "message_id": "msg_274a494a3037606298fa1801",
+      "reason": "endpoint_timeout",
+      "seq": 1150
+    },
+    {
+      "axis": "availability",
+      "case": "LR-114",
+      "message_id": "msg_3455ccfdb93d9e9a176b1a2a",
+      "reason": "endpoint_timeout",
+      "seq": 1190
+    },
+    {
+      "axis": "availability",
+      "case": "LR-123",
+      "message_id": "msg_9068ce3f5388ed25907a9bee",
+      "reason": "endpoint_timeout",
+      "seq": 1245
+    },
+    {
+      "axis": "availability",
+      "case": "LR-129",
+      "message_id": "msg_6352a7aad8f098c47bda2032",
+      "reason": "endpoint_timeout",
+      "seq": 1285
+    },
+    {
+      "axis": "availability",
+      "case": "LR-142",
+      "message_id": "msg_4e699617ec68ea7a92872696",
+      "reason": "endpoint_timeout",
+      "seq": 1362
+    },
+    {
+      "axis": "availability",
+      "case": "LR-151",
+      "message_id": "msg_273adb830180350783e92db6",
+      "reason": "endpoint_timeout",
+      "seq": 1417
+    },
+    {
+      "axis": "availability",
+      "case": "LR-157",
+      "message_id": "msg_e2f7ae916e62dc2c67594906",
+      "reason": "endpoint_timeout",
+      "seq": 1485
+    },
+    {
+      "axis": "availability",
+      "case": "LR-163",
+      "message_id": "msg_575c2e1baee4493caa5c879e",
+      "reason": "endpoint_timeout",
+      "seq": 1540
+    },
+    {
+      "axis": "availability",
+      "case": "LW-11",
+      "message_id": "msg_c45d8255b93f00db169b5b1a",
+      "reason": "endpoint_timeout",
+      "seq": 1542
+    },
+    {
+      "axis": "availability",
+      "case": "LW-12",
+      "message_id": "msg_e431348e6f851c7018755caf",
+      "reason": "endpoint_timeout",
+      "seq": 1544
+    },
+    {
+      "axis": "availability",
+      "case": "LW-13",
+      "message_id": "msg_5d6311fea85a650d931b5201",
+      "reason": "endpoint_timeout",
+      "seq": 1546
+    },
+    {
+      "axis": "availability",
+      "case": "LW-14",
+      "message_id": "msg_e518462f50cc9bd5b15efbde",
+      "reason": "endpoint_timeout",
+      "seq": 1548
+    },
+    {
+      "axis": "availability",
+      "case": "LR-164",
+      "message_id": "msg_9bd56ad8a9a2679092c64358",
+      "reason": "endpoint_timeout",
+      "seq": 1551
+    },
+    {
+      "axis": "availability",
+      "case": "LW-15",
+      "message_id": "msg_a2c424518b5ea72881c8c0b1",
+      "reason": "endpoint_timeout",
+      "seq": 1553
+    },
+    {
+      "axis": "availability",
+      "case": "LW-16",
+      "message_id": "msg_93c1edb911aa7d0525c39976",
+      "reason": "endpoint_timeout",
+      "seq": 1555
+    },
+    {
+      "axis": "availability",
+      "case": "LW-17",
+      "message_id": "msg_7c2bf63c8011e33b227e5219",
+      "reason": "endpoint_timeout",
+      "seq": 1557
+    },
+    {
+      "axis": "availability",
+      "case": "LW-18",
+      "message_id": "msg_8f9093fd69adc7e29413cacb",
+      "reason": "endpoint_timeout",
+      "seq": 1559
+    },
+    {
+      "axis": "availability",
+      "case": "LR-165",
+      "message_id": "msg_47bc033874f36c08af66dd8a",
+      "reason": "endpoint_timeout",
+      "seq": 1562
+    },
+    {
+      "axis": "availability",
+      "case": "LR-166",
+      "message_id": "msg_1f5fdc3a190197bfd9171b9c",
+      "reason": "endpoint_timeout",
+      "seq": 1565
+    },
+    {
+      "axis": "availability",
+      "case": "LK-39",
+      "message_id": "msg_d447d0819ef3310d6ced271b",
+      "reason": "endpoint_timeout",
+      "seq": 1567
+    },
+    {
+      "axis": "availability",
+      "case": "LR-167",
+      "message_id": "msg_fdb75c00aae5d51bed4ff4e8",
+      "reason": "endpoint_timeout",
+      "seq": 1571
+    },
+    {
+      "axis": "availability",
+      "case": "LR-168",
+      "message_id": "msg_02ee590f9cca2df0911d26d0",
+      "reason": "endpoint_timeout",
+      "seq": 1574
+    },
+    {
+      "axis": "availability",
+      "case": "LW-19",
+      "message_id": "msg_6040bb8ec489f4d8819e44eb",
+      "reason": "endpoint_timeout",
+      "seq": 1576
+    },
+    {
+      "axis": "availability",
+      "case": "LW-20",
+      "message_id": "msg_9290bf95b156b13ef85efdb5",
+      "reason": "endpoint_timeout",
+      "seq": 1578
+    },
+    {
+      "axis": "availability",
+      "case": "LW-21",
+      "message_id": "msg_8ab44a42561053c7708902b3",
+      "reason": "endpoint_timeout",
+      "seq": 1580
+    },
+    {
+      "axis": "availability",
+      "case": "LW-22",
+      "message_id": "msg_fe4b906119ec0f5fdfc2fc89",
+      "reason": "endpoint_timeout",
+      "seq": 1582
+    },
+    {
+      "axis": "availability",
+      "case": "LR-169",
+      "message_id": "msg_c679ee68ffbf8fdf9bc7ed0d",
+      "reason": "endpoint_timeout",
+      "seq": 1585
+    },
+    {
+      "axis": "availability",
+      "case": "LW-23",
+      "message_id": "msg_f719fde65b73a42a78bd24ae",
+      "reason": "endpoint_timeout",
+      "seq": 1587
+    },
+    {
+      "axis": "availability",
+      "case": "LW-24",
+      "message_id": "msg_e339e8dfb1f6e846a959814b",
+      "reason": "endpoint_timeout",
+      "seq": 1589
+    },
+    {
+      "axis": "availability",
+      "case": "LW-25",
+      "message_id": "msg_b334dd004856d3175df203ef",
+      "reason": "endpoint_timeout",
+      "seq": 1591
+    },
+    {
+      "axis": "availability",
+      "case": "LW-26",
+      "message_id": "msg_b134732ac83a43dd41e02e09",
+      "reason": "endpoint_timeout",
+      "seq": 1594
+    },
+    {
+      "axis": "availability",
+      "case": "LR-170",
+      "message_id": "msg_e6978d32d512398ead10b2b8",
+      "reason": "endpoint_timeout",
+      "seq": 1596
+    },
+    {
+      "axis": "availability",
+      "case": "LR-171",
+      "message_id": "msg_b2d13dfff5c2cf6584b70d88",
+      "reason": "endpoint_timeout",
+      "seq": 1599
+    },
+    {
+      "axis": "availability",
+      "case": "LK-34",
+      "message_id": "msg_53206e44dd109e9e0474848c",
+      "reason": "endpoint_timeout",
+      "seq": 1602
+    },
+    {
+      "axis": "availability",
+      "case": "LR-172",
+      "message_id": "msg_8bf7c7a325cb8f445c81b96f",
+      "reason": "endpoint_timeout",
+      "seq": 1604
+    },
+    {
+      "axis": "availability",
+      "case": "LR-173",
+      "message_id": "msg_89592322dddeb74ee09982e0",
+      "reason": "endpoint_timeout",
+      "seq": 1608
+    },
+    {
+      "axis": "availability",
+      "case": "LW-27",
+      "message_id": "msg_351f1ce2c7ceaa64bc8edde4",
+      "reason": "endpoint_timeout",
+      "seq": 1610
+    },
+    {
+      "axis": "availability",
+      "case": "LW-28",
+      "message_id": "msg_77d7870624691fbf49545332",
+      "reason": "endpoint_timeout",
+      "seq": 1612
+    },
+    {
+      "axis": "availability",
+      "case": "LW-29",
+      "message_id": "msg_e24d30e41dd9a40c0b64014a",
+      "reason": "endpoint_timeout",
+      "seq": 1614
+    },
+    {
+      "axis": "availability",
+      "case": "LR-174",
+      "message_id": "msg_98c9d405a056902ea4386959",
+      "reason": "endpoint_timeout",
+      "seq": 1618
+    },
+    {
+      "axis": "availability",
+      "case": "LR-175",
+      "message_id": "msg_6ea7227ba8bb0a76947f1ac4",
+      "reason": "endpoint_timeout",
+      "seq": 1621
+    },
+    {
+      "axis": "availability",
+      "case": "LR-176",
+      "message_id": "msg_ea634aa71aac7d93b15f81d4",
+      "reason": "endpoint_timeout",
+      "seq": 1624
+    },
+    {
+      "axis": "availability",
+      "case": "LR-177",
+      "message_id": "msg_828cbc58c5ec4a1ac9e08a2d",
+      "reason": "endpoint_timeout",
+      "seq": 1627
+    },
+    {
+      "axis": "availability",
+      "case": "LK-35",
+      "message_id": "msg_29607ddaa75a66edb0222737",
+      "reason": "endpoint_timeout",
+      "seq": 1629
+    },
+    {
+      "axis": "availability",
+      "case": "LR-178",
+      "message_id": "msg_0440886e9b2a6af520cf29ea",
+      "reason": "endpoint_timeout",
+      "seq": 1632
+    },
+    {
+      "axis": "availability",
+      "case": "LR-179",
+      "message_id": "msg_6a764874ac7bcda32a16f43e",
+      "reason": "endpoint_timeout",
+      "seq": 1636
+    },
+    {
+      "axis": "availability",
+      "case": "LR-180",
+      "message_id": "msg_3775524f1f55657acb0faa5a",
+      "reason": "endpoint_timeout",
+      "seq": 1639
+    },
+    {
+      "axis": "availability",
+      "case": "LR-181",
+      "message_id": "msg_ee7f5d30c7c1e4d1f26ffaa9",
+      "reason": "endpoint_timeout",
+      "seq": 1642
+    },
+    {
+      "axis": "availability",
+      "case": "LR-182",
+      "message_id": "msg_056b88cc1f0856a0ee1be488",
+      "reason": "endpoint_timeout",
+      "seq": 1645
+    },
+    {
+      "axis": "availability",
+      "case": "LR-183",
+      "message_id": "msg_7a58c82ba44ad115ef5c09c6",
+      "reason": "endpoint_timeout",
+      "seq": 1648
+    },
+    {
+      "axis": "availability",
+      "case": "LK-40",
+      "message_id": "msg_450ea218b0cd066a4a858107",
+      "reason": "endpoint_timeout",
+      "seq": 1650
+    },
+    {
+      "axis": "availability",
+      "case": "LR-184",
+      "message_id": "msg_6874fd6a34404bace547134d",
+      "reason": "endpoint_timeout",
+      "seq": 1654
+    },
+    {
+      "axis": "availability",
+      "case": "LR-185",
+      "message_id": "msg_d641967a0e09ecd4c84b7510",
+      "reason": "endpoint_timeout",
+      "seq": 1657
+    },
+    {
+      "axis": "availability",
+      "case": "LR-186",
+      "message_id": "msg_17195c5bb636b43c2a6b91de",
+      "reason": "endpoint_timeout",
+      "seq": 1660
+    },
+    {
+      "axis": "availability",
+      "case": "LR-187",
+      "message_id": "msg_007572bb13c9958514c53237",
+      "reason": "endpoint_timeout",
+      "seq": 1663
+    },
+    {
+      "axis": "availability",
+      "case": "LR-188",
+      "message_id": "msg_f44e94f2a3aec924e6609402",
+      "reason": "endpoint_timeout",
+      "seq": 1666
+    },
+    {
+      "axis": "availability",
+      "case": "LR-189",
+      "message_id": "msg_f9766c90cfa80ee64c777a7d",
+      "reason": "endpoint_timeout",
+      "seq": 1669
+    },
+    {
+      "axis": "availability",
+      "case": "LR-190",
+      "message_id": "msg_f8386293dfaedeafb84f4b6d",
+      "reason": "endpoint_timeout",
+      "seq": 1672
+    },
+    {
+      "axis": "availability",
+      "case": "LR-191",
+      "message_id": "msg_6d67b9b6ea3cb8b3f1e03411",
+      "reason": "endpoint_timeout",
+      "seq": 1675
+    },
+    {
+      "axis": "availability",
+      "case": "LR-192",
+      "message_id": "msg_13b138b76fe24dbf93784047",
+      "reason": "endpoint_timeout",
+      "seq": 1678
+    },
+    {
+      "axis": "availability",
+      "case": "LR-193",
+      "message_id": "msg_94b0146dc7b280887de09a15",
+      "reason": "endpoint_timeout",
+      "seq": 1681
+    },
+    {
+      "axis": "availability",
+      "case": "LR-194",
+      "message_id": "msg_b339de4ac466e1ca6f81250c",
+      "reason": "endpoint_timeout",
+      "seq": 1684
+    },
+    {
+      "axis": "availability",
+      "case": "LR-195",
+      "message_id": "msg_895606ee25f366c6be4d4442",
+      "reason": "endpoint_timeout",
+      "seq": 1687
+    },
+    {
+      "axis": "availability",
+      "case": "LR-196",
+      "message_id": "msg_766b23c04f0748a4fe08593d",
+      "reason": "endpoint_timeout",
+      "seq": 1689
+    },
+    {
+      "axis": "availability",
+      "case": "LR-197",
+      "message_id": "msg_00cff19e9bb109bcb1b12a12",
+      "reason": "endpoint_timeout",
+      "seq": 1691
+    },
+    {
+      "axis": "availability",
+      "case": "LR-198",
+      "message_id": "msg_7e956c20722361f50776d849",
+      "reason": "endpoint_timeout",
+      "seq": 1693
+    },
+    {
+      "axis": "availability",
+      "case": "LR-199",
+      "message_id": "msg_694a679e98f8390ce9d8f990",
+      "reason": "endpoint_timeout",
+      "seq": 1695
+    },
+    {
+      "axis": "availability",
+      "case": "LR-200",
+      "message_id": "msg_eca7e8e8bfebe9779c6df664",
+      "reason": "endpoint_timeout",
+      "seq": 1697
+    },
+    {
+      "axis": "change",
+      "case": "LK-39",
+      "message_id": "msg_d447d0819ef3310d6ced271b",
+      "reason": "no_answer",
+      "seq": 1567
+    },
+    {
+      "axis": "change",
+      "case": "LK-34",
+      "message_id": "msg_53206e44dd109e9e0474848c",
+      "reason": "no_answer",
+      "seq": 1602
+    },
+    {
+      "axis": "change",
+      "case": "LK-35",
+      "message_id": "msg_29607ddaa75a66edb0222737",
+      "reason": "no_answer",
+      "seq": 1629
+    },
+    {
+      "axis": "change",
+      "case": "LK-40",
+      "message_id": "msg_450ea218b0cd066a4a858107",
+      "reason": "no_answer",
+      "seq": 1650
+    }
+  ],
+  "phases": [
+    {
+      "phase": "order",
+      "questions": 34,
+      "entered_seq": 2,
+      "exited_seq": 113
+    },
+    {
+      "phase": "acceptance",
+      "questions": 0,
+      "entered_seq": 114,
+      "exited_seq": null
+    }
+  ],
+  "baseline": {
+    "composite": 46,
+    "gap": 54,
+    "name": null,
+    "passed": true,
+    "reference": 100
+  }
+}
