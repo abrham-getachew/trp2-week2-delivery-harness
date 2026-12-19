@@ -84,3 +84,10 @@ each quoted text is in it (`file` contains "text"). Gaps and limits are listed a
     `01a288fd`). Two of them were also missing from RELEASES.md; they are now listed there from
     `deliveries/larkspur-pantry-box-desk.jsonl` (the commit recorded on the deliveries, and the first 1.1.0 delivery
     as an upper bound on the release time). `TRACE.md` marks all three. Every release since `ce73031` has its ledger row.
+13. **Halden has no product repository and no `gates/` file.** Halden was built on the Wednesday factory path, before
+    the build step existed: its gate ran inside the factory and is recorded only as `evaluate` rows in
+    `ledger/ledger.jsonl` (11 rows, all pass); its molds are in `molds/halden-trail-refund-desk/`. Product
+    repositories, issues and `gates/` records exist for Larkspur only (`products/larkspur-pantry-box-desk/`).
+14. **The Final 1 submission changed after these files were saved.** On 19 Dec the tenx submission for Final 1 was
+    switched to run `01a28e40` (score 97), which has traced releases (issues #1 and #2 in `TRACE.md`).
+    `results/sim-hours-runs.json` and RESULTS.md were saved before that and still mark `01a288c3` (score 98) as final.
