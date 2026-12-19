@@ -155,12 +155,15 @@ def _github_create_repo(name: str) -> None:
     if not tok or not owner or os.getenv("SIMHOURS_GIT_REMOTE"):
         return
     h = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}
-    with httpx.Client(timeout=30) as c:
-        r = c.post(f"https://api.github.com/orgs/{owner}/repos", headers=h, json={"name": name, "private": False})
-        if r.status_code == 404:
-            r = c.post("https://api.github.com/user/repos", headers=h, json={"name": name, "private": False})
-        if r.status_code not in (201, 422):
-            log.warning("github create repo: %s %s", r.status_code, r.text[:200])
+    try:
+        with httpx.Client(timeout=30) as c:
+            r = c.post(f"https://api.github.com/orgs/{owner}/repos", headers=h, json={"name": name, "private": False})
+            if r.status_code == 404:
+                r = c.post("https://api.github.com/user/repos", headers=h, json={"name": name, "private": False})
+            if r.status_code not in (201, 422):
+                log.warning("github create repo: %s %s", r.status_code, r.text[:200])
+    except httpx.HTTPError as e:                 # a failed publish must never stop a build
+        log.warning("github create repo failed: %s", e)
 
 
 def _github_issue(name: str, title: str, body: str) -> int | None:

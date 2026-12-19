@@ -71,6 +71,25 @@ def table() -> tuple[str, list[dict]]:
     return head + body, rows
 
 
+RB, RE = "<!-- routing:begin (tools/results_check.py --write) -->", "<!-- routing:end -->"
+
+
+def routing_table() -> str:
+    """Per product and stage, from ledger/ledger.jsonl: rows, the model used, tokens, cost, median seconds."""
+    ledger = jl(ROOT / "ledger/ledger.jsonl")
+    keys = sorted({(x.get("product"), x.get("stage")) for x in ledger})
+    out = ("| product | stage | ledger rows | route (model) | tokens | cost USD | median seconds |\n"
+           "|---|---|---|---|---|---|---|\n")
+    for prod, stage in keys:
+        rows = [x for x in ledger if x.get("product") == prod and x.get("stage") == stage]
+        models = sorted({str(x.get("model")) for x in rows if x.get("model")}) or ["none (plain code)"]
+        toks = sum(int(x.get("tokens") or 0) + int(x.get("tokens_in") or 0) + int(x.get("tokens_out") or 0) for x in rows)
+        cost = round(sum(float(x.get("cost_usd") or 0) for x in rows), 4)
+        med = round(statistics.median([float(x.get("seconds") or 0) for x in rows]), 2)
+        out += f"| {prod} | {stage} | {len(rows)} | {', '.join(models)} | {toks} | {cost} | {med} |\n"
+    return out
+
+
 def check_claims() -> list[str]:
     """Every claim line in CLAIMS.md cites files with `path`; each cited path must exist, and a quoted
     'needle' (if any) must appear in that file."""
@@ -95,9 +114,13 @@ def main() -> int:
     res = (ROOT / "RESULTS.md").read_text(encoding="utf-8")
     if "--write" in sys.argv:
         new = re.sub(re.escape(BEGIN) + r".*?" + re.escape(END), BEGIN + "\n" + t + END, res, flags=re.S)
+        new = re.sub(re.escape(RB) + r".*?" + re.escape(RE), RB + "\n" + routing_table() + RE, new, flags=re.S)
         (ROOT / "RESULTS.md").write_text(new, encoding="utf-8")
         res = new
     errors = []
+    mr = re.search(re.escape(RB) + r"\n(.*?)" + re.escape(RE), res, flags=re.S)
+    if not mr or mr.group(1) != routing_table():
+        errors.append("RESULTS.md routing table differs from the ledger (run with --write and review)")
     m = re.search(re.escape(BEGIN) + r"\n(.*?)" + re.escape(END), res, flags=re.S)
     if not m or m.group(1) != t:
         errors.append("RESULTS.md table differs from the files (run with --write and review)")
@@ -128,6 +151,21 @@ def main() -> int:
         comp = next((l for l in lines if l.split("|")[1].strip() == "composite"), None)
         if comp and str(g["composite"]) != comp.split("|")[col].strip():
             errors.append(f"RESULTS.md composite for {short}: expected {g['composite']}")
+    # the examiner configuration: every check it names exists, and every mold rule is covered or listed as not covered
+    ex = ROOT / "checks" / "examiner.json"
+    if ex.exists():
+        cfg = json.loads(ex.read_text(encoding="utf-8"))
+        tests = "".join((ROOT / f).read_text(encoding="utf-8") for f in cfg["gate"]["check_files"])
+        covered = set()
+        for name, c in cfg["checks"].items():
+            if f"def {name}(" not in tests:
+                errors.append(f"checks/examiner.json names a check that does not exist: {name}")
+            covered |= {str(x) for x in c["covers"]}
+        mold = (ROOT / "molds/larkspur-pantry-box-desk/mold-v1.md").read_text(encoding="utf-8")
+        rules = re.findall(r"^(\d+)\. ", mold, flags=re.M)
+        for n in rules:
+            if n not in covered and n not in cfg.get("not_covered_by_a_check", {}):
+                errors.append(f"mold rule {n} is neither covered by a check nor listed as not covered")
     errors += check_claims()
     for e in errors:
         print("MISMATCH:", e)

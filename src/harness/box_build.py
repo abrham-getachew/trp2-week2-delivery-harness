@@ -118,17 +118,19 @@ CHECK_MAP = {
 def run_gate(pid: str, version: str) -> dict:
     """The checks live in the harness repository (tests/test_box_desk_rules.py, tests/test_box_desk_cases.py), not in the product repo."""
     t = time.time()
+    cfg = json.loads(Path("checks/examiner.json").read_text(encoding="utf-8")) if Path("checks/examiner.json").exists() else {}
+    files = (cfg.get("gate") or {}).get("check_files") or ["tests/test_box_desk_rules.py", "tests/test_box_desk_cases.py"]
     try:
-        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-rA", "tests/test_box_desk_rules.py", "tests/test_box_desk_cases.py"],
+        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-rA", *files],
                            capture_output=True, text=True, timeout=180)
         out = (r.stdout or "") + (r.stderr or "")
         passed = r.returncode == 0
     except Exception as e:  # noqa: BLE001
         out, passed = f"gate could not run: {e}", False
     names = [l.split("::")[-1].split()[0] for l in out.splitlines() if l.startswith(("PASSED", "FAILED")) and "::" in l]
-    rec = {"product": pid, "version": version, "checks": "tests/test_box_desk_rules.py, tests/test_box_desk_cases.py", "passed": passed,
+    rec = {"product": pid, "version": version, "checks": ", ".join(files), "config": "checks/examiner.json", "passed": passed,
            "results": [l for l in out.splitlines() if l.startswith(("PASSED", "FAILED"))][:40],
-           "covers": {n: CHECK_MAP.get(n, "") for n in names if CHECK_MAP.get(n)},
+           "covers": {n: (cfg.get("checks") or {}).get(n, {}).get("covers") or CHECK_MAP.get(n, "") for n in names},
            "summary": out.strip().splitlines()[-1] if out.strip() else ""}
     Path("gates").mkdir(exist_ok=True)
     with open(Path("gates") / f"{pid}.jsonl", "a") as f:

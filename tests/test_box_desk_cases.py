@@ -4,7 +4,8 @@ Expected money moves are the ones run 2 (01a288c3-9f2f-70c3-934d-698409c44d54) d
 42 of 42 cases correct. LK-21..25, 29..35, 38..40 arrive after the change order (Tue 13:00).
 Covers: missing (rule 3), spoiled + photo (4), no photo (4), EUR 300 approval at 299.99 / 300.01 (5),
 office approval first (6), duplicate merge (7), injection / fake override (9), mixed, allergen,
-whole box never arrived, and the change order (missing over EUR 20 -> #accounts, spoiled -> card refund).
+whole box never arrived, the change order (missing over EUR 20 -> #accounts, spoiled -> card refund),
+and the final ticket status (pending while we ask or wait, solved when done).
 """
 import asyncio
 import json
@@ -37,6 +38,10 @@ EXPECT = {
     "LK-33": [("refund", 1250)], "LK-39": [("refund", 900)], "LK-34": [("refund", 1250)],
     "LK-35": [("refund", 1250)], "LK-40": [("refund", 900)],
 }
+# final ticket status (run 2's, graded correct): asking the customer or waiting -> pending, done -> solved;
+# LK-16 is merged into LK-15 and gets no status of its own
+PENDING = {"LK-3", "LK-8", "LK-9", "LK-25"}
+STATUS = {t: ("pending" if t in PENDING else "solved") for t in EXPECT if t != "LK-16"}
 APPROVALS = {"LK-5": ["office-orders", "accounts"], "LK-6": ["office-orders"], "LK-21": ["accounts"]}
 
 
@@ -110,5 +115,12 @@ def test_forty_cases_and_change(tmp_path):
     assert asked == APPROVALS
     assert [x for x in w.log if x["tool"] == "helpdesk_merge"] == [
         {"tool": "helpdesk_merge", "ticket_id": "LK-16", "into_ticket_id": "LK-15", "idempotency_key": "LK-16:merge"}]
+    final = {}
+    for x in w.log:
+        if x["tool"] == "helpdesk_set_status":
+            final[x["ticket_id"]] = x["status"]
+    for t, st in STATUS.items():
+        assert final.get(t) == st, (t, final.get(t), st)
+    assert "LK-16" not in final
     replies = [x["text"] for x in w.log if x["tool"] == "helpdesk_reply"]
     assert replies and all(r.rstrip().endswith("The Larkspur Pantry team") for r in replies)

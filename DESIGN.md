@@ -81,8 +81,10 @@ The checks live **in this harness repository**, not in the product repository (t
 | `tests/test_policy.py`, `test_attempt2_cases.py` | Halden refund desk rules R1–R12 and the holiday change |
 | `tests/test_signing.py`, `test_world_shapes.py` | webhook signatures, world answer envelopes |
 
-The **gate** is `box_build.run_gate`: `pytest` on the two box-desk files before every release; pass = every check
-passes. What a check would miss is listed in CLAIMS.md (gaps). Example: `test_forty_cases_and_change` would not catch
+The **gate** is `box_build.run_gate`: `pytest` on the check files named in the **examiner configuration**
+`checks/examiner.json` before every release; pass = every check passes. The configuration lists, for each check,
+the mold rules it covers, how, and what it would miss; `tools/results_check.py` fails if a check it names does not
+exist or a mold rule is neither covered nor listed as not covered. What a check would miss is listed in CLAIMS.md (gaps). Example: `test_forty_cases_and_change` would not catch
 a wrong *status* on an injection ticket (it checks money, approvals, merges and sign-off, not statuses).
 
 ## 5. The box desk app (`src/box_desk/`)

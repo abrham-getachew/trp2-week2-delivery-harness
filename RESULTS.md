@@ -37,6 +37,35 @@ A delivery or ledger row is counted for a run when its time falls inside the run
 Model cost is 0 in every row: no stage of the graded runs called a model (`ledger/ledger.jsonl`, field `model` is
 null, `cost_usd` 0). Sim Hours reports the cost axis as "not measured: the run used no model gateway".
 
+## Routing and cost (generated from the ledger)
+
+<!-- routing:begin (tools/results_check.py --write) -->
+| product | stage | ledger rows | route (model) | tokens | cost USD | median seconds |
+|---|---|---|---|---|---|---|
+| halden-trail-refund-desk | discovery | 6 | none (plain code) | 0 | 0.0 | 29.23 |
+| halden-trail-refund-desk | evaluate | 11 | none (plain code) | 0 | 0.0 | 11.2 |
+| halden-trail-refund-desk | mold | 11 | none (plain code) | 0 | 0.0 | 0.01 |
+| halden-trail-refund-desk | release | 10 | none (plain code) | 0 | 0.0 | 3.94 |
+| larkspur-pantry-box-desk | discovery | 5 | none (plain code) | 0 | 0.0 | 98.9 |
+| larkspur-pantry-box-desk | evaluate | 4 | none (plain code) | 0 | 0.0 | 2.91 |
+| larkspur-pantry-box-desk | implement | 4 | none (plain code) | 0 | 0.0 | 1.36 |
+| larkspur-pantry-box-desk | mold | 4 | none (plain code) | 0 | 0.0 | 0.01 |
+| larkspur-pantry-box-desk | release | 7 | none (plain code) | 0 | 0.0 | 101.37 |
+<!-- routing:end -->
+
+**The routing choice:** ticket decisions (refunds, credits, approvals, merges) are routed to **plain code**
+(`src/box_desk/rules.py`), not to a model. Why: every decision is a fixed sentence from the client's people (the
+mold) applied to numbers on the order, and money must be exact and the same on every re-delivery. The harness has
+a per-stage model router (`src/harness/llm.py`, used by the `build` path in rehearsal), and it was deliberately
+not used for decisions.
+
+**What the ledger shows it gained:** 0 tokens and USD 0 for every stage (table above); the build stages take
+seconds (median of the mold, evaluate and implement rows); and in the runs, deliveries answered with a median of about 2–2.5 s
+(table "Every run"), 312 of 312 cases exactly once and 12 of 12 re-deliveries consistent (axis table), because the
+same input always gives the same decision. **What it costs:** a customer message worded in a way the rules do not
+recognise is not guessed at; it is answered by asking the customer (status `pending`), which a model might have
+handled.
+
 ## Larkspur graded runs, by axis
 
 From `results/larkspur-<run>.json` (Sim Hours debrief, `grade.axes`):

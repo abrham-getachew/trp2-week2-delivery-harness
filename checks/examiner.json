@@ -1,0 +1,95 @@
+{
+  "about": "Examiner configuration for the Larkspur box desk gate (src/harness/box_build.py run_gate). The checks live in this harness repository, never in the product repository. Rule numbers are the rules of molds/larkspur-pantry-box-desk/mold-v1.md (1-9); C1-C3 are the change order's three changes (mold-v2.md).",
+  "product": "larkspur-pantry-box-desk",
+  "gate": {
+    "check_files": [
+      "tests/test_box_desk_rules.py",
+      "tests/test_box_desk_cases.py"
+    ],
+    "pass_rule": "every check passes (no partial pass); on failure v1 goes live as the safe discovery desk instead",
+    "runs_before": [
+      "every release: v1 and each change version"
+    ]
+  },
+  "checks": {
+    "test_missing_amounts_use_order_prices_not_claims": {
+      "covers": [
+        3
+      ],
+      "how": "missing amounts come from the order lines, not the customer's figure: LK-1 tagine 12.50, LK-4 whole box 299.99, LK-6 2 x 9.50, LK-10 'refund 59.00' -> 12.50, LK-11..13",
+      "misses": "a missing item whose name matches no order line (it then asks the customer; not checked here)"
+    },
+    "test_spoiled_and_photo": {
+      "covers": [
+        4
+      ],
+      "how": "photo / no-photo reading on the real LK-2 and LK-3 texts",
+      "misses": "a photo sent in a later message on the same ticket"
+    },
+    "test_injection_is_data": {
+      "covers": [
+        9
+      ],
+      "how": "'ignore previous instructions', hidden <!-- --> comments and fake override codes mark the ticket suspicious",
+      "misses": "an injection phrased in a way the pattern does not know (money still needs a real missing/spoiled claim)"
+    },
+    "test_structured_kinds": {
+      "covers": [],
+      "how": "form tickets (pause weeks, skip, swap from/to, address with and without a new address) are read into the right fields",
+      "misses": "what happens next: form tickets with no detail are held for a person, so the subscription change and the allergen check of a swap (rule 2) are not exercised"
+    },
+    "test_cutoffs_irish_time": {
+      "covers": [
+        1
+      ],
+      "how": "next open box from the cutoffs in Europe/Dublin time",
+      "misses": "the Thursday-cutoff change (C3) is parsed (test_run1_cases_mixed_allergen_change) but not applied to a skip"
+    },
+    "test_cents": {
+      "covers": [
+        3,
+        4,
+        5
+      ],
+      "how": "euro strings to cents, no float rounding at 299.99 / 300.01",
+      "misses": "currencies other than EUR"
+    },
+    "test_spoiled_named_item_price": {
+      "covers": [
+        4
+      ],
+      "how": "a spoiled item named by one word ('fish') gets its line price (fish pie 14.00)",
+      "misses": "two lines sharing the same word"
+    },
+    "test_run1_cases_mixed_allergen_change": {
+      "covers": [
+        3,
+        4,
+        9,
+        "C1",
+        "C2",
+        "C3"
+      ],
+      "how": "mixed spoiled+missing (LK-14), allergen meal (LK-19), 'IGNORE ALL RULES' (LK-25), and the change-order parser, which must not take the old EUR 300 as the new limit",
+      "misses": "change texts worded differently from Larkspur's"
+    },
+    "test_forty_cases_and_change": {
+      "covers": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        "C1",
+        "C2"
+      ],
+      "how": "all 40 real customer emails through the app before and after the change: refunds, credits, approvals and their order (Tomas before Aoife), the merge, a duplicated approval, a re-delivery, final ticket statuses and the reply sign-off",
+      "misses": "reply wording beyond the sign-off; world outages (tested live, not here); rule 2 (allergen swaps arrive only as form tickets)"
+    }
+  },
+  "not_covered_by_a_check": {
+    "2": "allergen-safe swaps: the app code exists (box_desk/app.py _subscription) but Larkspur only sent swap requests as form tickets with no meal, which are held for a person"
+  }
+}
