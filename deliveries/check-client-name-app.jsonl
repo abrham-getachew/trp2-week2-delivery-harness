@@ -1,1 +1,0 @@
-{"time": "2026-12-15T13:34:19.202529Z", "virtual_now": "2026-01-05T08:00:00+00:00", "request_id": "check-request_id", "kind": "check-kind", "version": "1.0.0", "status": "handled", "seconds": 0.002, "summary": "Contract check: received (synthetic world, no actions).", "commit": "31c69933e9feda495f9810dbe491dbfa28ad2643"}

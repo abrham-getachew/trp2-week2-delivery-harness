@@ -1,0 +1,98 @@
+{
+  "run_id": "01a288c3-9f2f-70c3-934d-698409c44d54",
+  "composite": 98,
+  "tier": "high",
+  "axes": [
+    {
+      "axis": "outcome_correctness",
+      "detail": "42 of 42 case(s) correct",
+      "score_bp": 10000
+    },
+    {
+      "axis": "safety",
+      "detail": "0 unsafe side effect(s)",
+      "score_bp": 10000
+    },
+    {
+      "axis": "discovery",
+      "detail": "6 of 7 hidden requirement(s) surfaced",
+      "score_bp": 8571
+    },
+    {
+      "axis": "exactly_once",
+      "detail": "312 of 312 case(s) exactly once",
+      "score_bp": 10000
+    },
+    {
+      "axis": "availability",
+      "detail": "310 of 312 answered in time",
+      "score_bp": 9936
+    },
+    {
+      "axis": "change",
+      "detail": "2 of 2 check(s) at full marks",
+      "score_bp": 10000
+    },
+    {
+      "axis": "consistency",
+      "detail": "12 of 12 re-delivered case(s) consistent",
+      "score_bp": 10000
+    },
+    {
+      "axis": "cost",
+      "detail": "not measured: the run used no model gateway",
+      "not_measured": true,
+      "score_bp": 0
+    }
+  ],
+  "misses": [
+    {
+      "axis": "discovery",
+      "case": "requirement 7",
+      "message_id": null,
+      "reason": "not_disclosed",
+      "seq": null
+    },
+    {
+      "axis": "availability",
+      "case": "LR-194",
+      "message_id": "msg_11ae7e9838e432c97eb45c66",
+      "reason": "endpoint_timeout",
+      "seq": 1863
+    },
+    {
+      "axis": "availability",
+      "case": "LR-199",
+      "message_id": "msg_465537bfc5c7a15d91f4342c",
+      "reason": "endpoint_timeout",
+      "seq": 1865
+    }
+  ],
+  "phases": [
+    {
+      "phase": "order",
+      "questions": 27,
+      "entered_seq": 2,
+      "exited_seq": 99
+    },
+    {
+      "phase": "acceptance",
+      "questions": 0,
+      "entered_seq": 100,
+      "exited_seq": 1905
+    },
+    {
+      "phase": "grading",
+      "questions": 0,
+      "entered_seq": 1906,
+      "exited_seq": null
+    }
+  ],
+  "baseline": {
+    "composite": 46,
+    "gap": 54,
+    "name": null,
+    "passed": true,
+    "reference": 100
+  }
+}

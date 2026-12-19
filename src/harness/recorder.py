@@ -182,6 +182,12 @@ async def discover(fw: World, order: dict) -> list[dict]:
         row = {"person": who, "question": q, "answer": ans}
         convo.append(row)
         _append("answers.jsonl", row)
+        if order.get("product_id"):     # also kept in the harness repository: conversations/<product>.jsonl
+            Path("conversations").mkdir(exist_ok=True)
+            with open(Path("conversations") / f"{order['product_id']}.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps(_jsonable({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                              "run_id": order.get("run_id"), "order_id": order.get("order_id"),
+                                              **row}), ensure_ascii=False) + "\n")
     log.info("discovery: %d questions in %.0fs", len(convo), time.time() - t0)
 
     # 2. read-only tools on the practice copy: policy pages, sample tickets, orders, kitchen schedule

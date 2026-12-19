@@ -273,8 +273,21 @@ class Factory:
                                          "mode": r.get("mode", "discover"), "live": None, "versions": []})
         t = time.time()
         self._set(oid, state="discovering", stage="discovery")
-        convo = await discover(fw, order)
+        convo = await discover(fw, {**order, "product_id": pid})
         ledger(pid, "discovery", t, "ok", questions=len(convo))
+        built = {}
+        if r.get("mode") == "box":
+            # mold -> gate -> product repo (src/harness/box_build.py). If the gate fails, v1 goes live as the
+            # safe discovery desk (passes every ticket to a person, moves no money) instead of the box desk.
+            from .box_build import build
+            self._set(oid, state="building", stage="build")
+            built = await asyncio.to_thread(build, pid, "v1", order.get("run_id") or "local",
+                                            (self.store.get("products", pid) or {}).get("policies", {}).get("v1", {}))
+            if not built.get("gate_passed", True):
+                p0 = self.store.get("products", pid)
+                p0["mode"] = "discover"
+                self.store.put("products", pid, p0)
+                r["mode"] = "discover"
         self._set(oid, state="deploying", stage="deploy")
         app = self._start_version(pid, "v1")
         p = self.store.get("products", pid)
@@ -283,10 +296,12 @@ class Factory:
         notes = ("Larkspur box desk v1: rules from the people (cutoffs, allergens, missing/spoiled, EUR 300 approval, "
                  "office approvals); decisions in plain code." if r.get("mode") == "box" else
                  "Discovery release: every ticket passed to a person, no money moved, all deliveries logged.")
+        if built.get("product_commit"):
+            notes += f" Product repo commit {built['product_commit'][:12]} (issue #{built.get('issue')})."
         release = {"product_id": pid, "version": semver("v1"), "repo_url": self.repo_url, "commit_sha": commit_sha(),
                    "notes": notes}
         await fw.call("mark_build_complete", order_id=oid, release=release)
-        ledger(pid, "release", t, "ok", version="v1")
+        ledger(pid, "release", t, "ok", version="v1", product_commit=built.get("product_commit"))
         _release_log(pid, release, order.get("run_id"))
         self._set(oid, state="live", stage="live", release=release, note="v1 live (discovery)")
         await fw.close()
@@ -308,6 +323,12 @@ class Factory:
             p["policies"] = pols
             log.info("change %s -> %s policy %s", oid, new, pols[new])
         self.store.put("products", pid, p)
+        built = {}
+        if p.get("mode") == "box":
+            from .box_build import build
+            t = time.time()
+            built = await asyncio.to_thread(build, pid, new, order.get("run_id") or "local",
+                                            (p.get("policies") or {}).get(new, {}), order.get("request_text", ""))
         self._set(oid, state="deploying", stage="deploy")
         self._start_version(pid, new)
         p = self.store.get("products", pid)
@@ -319,6 +340,7 @@ class Factory:
                    "notes": ("Change applied: " + "; ".join(((p.get("policies") or {}).get(new) or {}).get("extra", {}).get("applied") or [])
                              if p.get("mode") == "box" else "Change recorded; discovery app.")}
         _release_log(pid, release, order.get("run_id"))
+        ledger(pid, "release", time.time(), "ok", version=new, product_commit=built.get("product_commit"))
         self._set(oid, state="live", stage="live", release=release, note=f"{new} live")
         await fw.close()
 
@@ -404,6 +426,7 @@ class Factory:
                    "notes": "Holiday policy: 45 days for Nov 15-Dec 31 deliveries, +10% late credit, approval above $150."}
         ledger(pid, "release", t, "ok", version=new)
         _release_log(pid, release, order.get("run_id"))
+        ledger(pid, "release", time.time(), "ok", version=new, product_commit=built.get("product_commit"))
         self._set(oid, state="live", stage="live", release=release, note=f"{new} live")
         await fw.close()
 
@@ -525,6 +548,7 @@ class Factory:
         release = {k: rel[k] for k in ("product_id", "version", "repo_url", "commit_sha")}
         release["version"] = semver(new)
         _release_log(pid, release, order.get("run_id"))
+        ledger(pid, "release", time.time(), "ok", version=new, product_commit=built.get("product_commit"))
         self._set(oid, state="live", stage="live", release=release, note=f"{new} live")
 
     async def _go_live(self, pid: str, version: str, vdir: str) -> None:
